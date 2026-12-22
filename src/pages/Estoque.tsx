@@ -135,6 +135,48 @@ export function Estoque({ canCancel, feed, soundOn, onSoundChange }: {
   )
 }
 
+/** Avisa, sem som, que o administrador cancelou um pedido em separação: a mercadoria já podia estar na mão. */
+export function CanceledAlert({ requests, profileId }: { requests: ReplenishmentRequest[]; profileId: string }) {
+  const storageKey = `em-separacao:${profileId}`
+  // Guarda quem estava em separação, para avisar também se cancelarem com o app fechado.
+  const [watched, setWatched] = useState<string[]>(() => JSON.parse(localStorage.getItem(storageKey) ?? '[]'))
+  const canceled = requests.filter((r) => r.status === 'cancelada' && watched.includes(r.id))
+
+  useEffect(() => {
+    setWatched((ids) => {
+      const separating = requests.filter((r) => r.status === 'em_separacao').map((r) => r.id)
+      // O que sumiu da lista continua: ela pode omitir por um instante o pedido que acabou de mudar.
+      const done = requests.filter((r) => r.status !== 'cancelada').map((r) => r.id)
+      return [...ids.filter((id) => !done.includes(id)), ...separating]
+    })
+  }, [requests])
+  useEffect(() => localStorage.setItem(storageKey, JSON.stringify(watched)), [storageKey, watched])
+
+  return (
+    <div role="alert" className="mx-auto w-full max-w-5xl px-4 pt-4 empty:hidden">
+      {canceled.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-destructive p-4 text-white">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold">Cancelado: não precisa separar</h2>
+            <ul>
+              {canceled.map((r) => (
+                <li key={r.id} className="break-words">
+                  {r.requested_qty} × {r.item_description}, de {r.requester?.name}
+                  {r.cancel_reason && `: ${r.cancel_reason}`}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <Button variant="outline" className="text-foreground focus-visible:ring-white"
+            onClick={() => setWatched(watched.filter((id) => !canceled.some((r) => r.id === id)))}>
+            Entendi
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Row({ request: r, children }: { request: ReplenishmentRequest; children: React.ReactNode }) {
   const details = [
     r.current_qty !== null && `Ainda na loja: ${r.current_qty}`,

@@ -7,7 +7,7 @@ import { resumeSound, unlockSound, useSoundBlocked } from './lib/sound'
 import type { Profile, Role } from './lib/types'
 import { useNewRequestAlert, useRequests } from './lib/useRequests'
 import { Admin } from './pages/Admin'
-import { Estoque } from './pages/Estoque'
+import { CanceledAlert, Estoque } from './pages/Estoque'
 import { Historico } from './pages/Historico'
 import { Login } from './pages/Login'
 import { OutOfStockAlert, Solicitar } from './pages/Solicitar'
@@ -127,6 +127,7 @@ function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void
       {profile.role !== 'estoquista' && feed.requests && (
         <OutOfStockAlert requests={ownOutOfStock(feed.requests, profile.id)} profileId={profile.id} soundOn={profile.role === 'vendedor'} />
       )}
+      {profile.role === 'estoquista' && feed.requests && <CanceledAlert requests={feed.requests} profileId={profile.id} />}
       {lost && (
         <div role="alert" className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-4 px-4 pt-4">
           <p className="font-semibold text-destructive">{lost}</p>

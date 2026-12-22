@@ -240,12 +240,12 @@ test('enquanto a foto nova é preparada, não dá para remover a antiga e vê-la
 })
 
 /** Abre o app na conta dada. A função devolvida troca a lista, como o tempo real faz, e diz quantas vezes tocou. */
-async function openApp(role: Profile['role']) {
+async function openApp(role: Profile['role'], ...first: ReplenishmentRequest[]) {
   let changed = () => {}
   vi.mocked(api.onSessionChange).mockReturnValue(() => {})
   vi.mocked(api.subscribe).mockImplementation((onChange) => ((changed = onChange), () => {}))
   vi.mocked(api.currentProfile).mockResolvedValue({ id: role === 'vendedor' ? 'loja' : 'outro', name: 'QA', role } as Profile)
-  vi.mocked(api.listRequests).mockResolvedValue([])
+  vi.mocked(api.listRequests).mockResolvedValue(first)
   await act(async () => root.render(<MemoryRouter><App /></MemoryRouter>))
   return async (...list: ReplenishmentRequest[]) => {
     vi.mocked(playAlert).mockClear()
@@ -285,6 +285,45 @@ test.each([
   // E a loja não vê nem ouve o Acabou de outra loja.
   expect(await update({ ...at('c', 'sem_estoque', 8), requested_by: 'outro' })).toBe(0)
   expect(Boolean(button('Entendi'))).toBe(role === 'admin')
+})
+
+test('estoque: pedido em separação cancelado pelo administrador avisa sem som, até Entendi', async () => {
+  localStorage.clear()
+  const separating = { ...request('a', 'Trena'), status: 'em_separacao' as const }
+  const canceled = { ...separating, status: 'cancelada' as const, canceled_by: 'adm', cancel_reason: 'Saiu de linha' }
+  const waiting = request('b', 'Luva')
+  const reopen = async (...first: ReplenishmentRequest[]) => {
+    act(() => root.unmount())
+    root = createRoot(document.body.appendChild(document.createElement('div')))
+    return openApp('estoquista', ...first)
+  }
+  const band = () => button('Entendi')?.parentElement!.textContent
+  let update = await openApp('estoquista')
+  await update(separating, waiting)
+  expect(band()).toBeUndefined()
+
+  // Ao vivo e com o som ligado: avisa, mas não toca. A lista pode omitir o pedido por um instante.
+  act(() => button('Ativar alertas sonoros').click())
+  await update()
+  expect(await update(canceled, { ...waiting, status: 'cancelada', canceled_by: 'loja' })).toBe(0)
+  expect(band()).toContain('Trena')
+
+  // Já cancelado na primeira lista, como quando o app estava fechado.
+  update = await reopen(canceled, { ...waiting, status: 'cancelada', canceled_by: 'loja' })
+  expect(band()).toContain('Trena')
+  expect(band()).toContain('Saiu de linha')
+  expect(band()).not.toContain('Luva')
+
+  act(() => button('Entendi').click())
+  expect(band()).toBeUndefined()
+  update = await reopen(canceled)
+  expect(band()).toBeUndefined()
+
+  // Entregue ou em falta não avisa.
+  await update({ ...separating, id: 'c' }, { ...separating, id: 'd' })
+  await update({ ...separating, id: 'c', status: 'entregue' }, { ...separating, id: 'd', status: 'sem_estoque' })
+  await update({ ...canceled, id: 'd' })
+  expect(band()).toBeUndefined()
 })
 
 test('pedido ou falta antiga que some da lista por um instante e volta não toca de novo', async () => {

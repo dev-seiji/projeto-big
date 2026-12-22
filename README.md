@@ -15,15 +15,15 @@ O QA passou num projeto Supabase de teste, e há uma versão de teste na Cloudfl
 Para aprovar:
 
 - a versão de teste;
-- a regra de cancelamento: só o administrador cancela pedido em separação ou em falta; a loja, só o próprio pedido que o estoque ainda não pegou; pedido entregue não é cancelado;
 - as telas, que ainda são provisórias.
 
 Para fornecer:
 
 - conta no Supabase e na Cloudflare, no nome dele;
-- a lista de aparelhos: nome de cada um e se é da loja, do estoque ou da administração;
-- quem será o administrador, que cria e guarda as senhas;
+- o nome de cada aparelho, para o cadastro;
 - um horário para o teste na loja, com um vendedor e alguém do estoque.
+
+Já respondido: a regra de cancelamento foi aprovada. Só o administrador cancela pedido em separação ou em falta; a loja, só o próprio pedido que o estoque ainda não pegou; pedido entregue não é cancelado. Quando o administrador cancela um pedido em separação, o estoque vê um aviso, sem som.
 
 ## Rodar com dados fictícios
 
