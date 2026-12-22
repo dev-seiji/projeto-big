@@ -1,4 +1,4 @@
-import type { ReplenishmentRequest, Status } from './types'
+import type { HistoryFilter, ReplenishmentRequest, Status } from './types'
 
 export const STATUS_LABEL: Record<Status, string> = {
   pendente: 'Aguardando',
@@ -27,6 +27,24 @@ export function recentItems(requests: ReplenishmentRequest[], limit = 50): strin
     if (!seen.has(key)) seen.set(key, item_description)
   }
   return [...seen.values()].slice(0, limit)
+}
+
+/** Fila do estoque: urgentes primeiro e, dentro de cada grupo, o mais antigo. */
+export function stockQueue(requests: ReplenishmentRequest[]): ReplenishmentRequest[] {
+  return requests
+    .filter((r) => r.status === 'pendente' || r.status === 'em_separacao')
+    .sort(
+      (a, b) =>
+        Number(b.priority === 'urgente') - Number(a.priority === 'urgente') || a.created_at.localeCompare(b.created_at),
+    )
+}
+
+/** Dias do filtro em instantes: do começo do primeiro dia ao começo do dia seguinte ao último. */
+export function dayRange({ from, to }: Pick<HistoryFilter, 'from' | 'to'>) {
+  const start = from ? new Date(`${from}T00:00`) : null
+  const end = to ? new Date(`${to}T00:00`) : null
+  end?.setDate(end.getDate() + 1)
+  return { start: start?.toISOString(), end: end?.toISOString() }
 }
 
 /** Muda quando o estoque marca falta de novo no mesmo pedido, para o aviso reaparecer. */

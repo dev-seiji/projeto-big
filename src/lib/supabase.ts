@@ -1,5 +1,6 @@
 import { createClient, FunctionsHttpError, isAuthRetryableFetchError } from '@supabase/supabase-js'
-import type { Api, Profile, ReplenishmentRequest } from './types'
+import { dayRange } from './requests'
+import type { Api, HistoryFilter, Profile, ReplenishmentRequest, RequestLog } from './types'
 import { toEmail, toUsername } from './username'
 
 const OFFLINE = 'Sem conexão com o sistema. Confira a internet e tente de novo.'
@@ -7,6 +8,10 @@ const DEACTIVATED = 'Este aparelho está desativado. Fale com o administrador.'
 const DENIED = '42501'
 const DUPLICATE = '23505'
 const INVALID_STATUS = '23514'
+const HISTORY_PAGE = 50
+/** Máximo de linhas que o Supabase devolve por consulta. */
+const EXPORT_PAGE = 1000
+const REQUEST_FIELDS = '*, requester:profiles!requested_by(name), assignee:profiles!assigned_to(name)'
 
 /** Só culpa a internet quando a falha é mesmo de rede; o erro original fica no console. */
 function explain(error: { message: string }): Error {
@@ -35,6 +40,16 @@ export function createSupabaseApi(url: string, key: string): Api {
     // Se a conferência falhar por rede, vale o resultado de quem chamou.
     const profile = await ownProfile(data.session.user.id).catch(() => undefined)
     if (profile === null) await db.auth.signOut({ scope: 'local' })
+  }
+
+  function history(filter: HistoryFilter) {
+    const { start, end } = dayRange(filter)
+    let query = db.from('replenishment_requests').select(REQUEST_FIELDS)
+    if (start) query = query.gte('created_at', start)
+    if (end) query = query.lt('created_at', end)
+    if (filter.status) query = query.eq('status', filter.status)
+    if (filter.urgentOnly) query = query.eq('priority', 'urgente')
+    return query
   }
 
   async function invokeAdmin(body: object) {
@@ -86,12 +101,12 @@ export function createSupabaseApi(url: string, key: string): Api {
     },
 
     async listRequests() {
-      const select = () => db.from('replenishment_requests').select('*, requester:profiles!requested_by(name)')
-      // Finalizados pela última mudança: a falta marcada agora num pedido antigo precisa aparecer.
+      const select = () => db.from('replenishment_requests').select(REQUEST_FIELDS)
+      // A falta conta como aberta: some só quando é resolvida, não quando outros 100 pedidos terminam.
       const [open, closed] = await Promise.all([
-        select().in('status', ['pendente', 'em_separacao']).order('created_at', { ascending: false }),
+        select().in('status', ['pendente', 'em_separacao', 'sem_estoque']).order('created_at', { ascending: false }),
         select()
-          .in('status', ['sem_estoque', 'entregue', 'cancelada'])
+          .in('status', ['entregue', 'cancelada'])
           .order('updated_at', { ascending: false })
           .limit(100),
       ])
@@ -141,6 +156,60 @@ export function createSupabaseApi(url: string, key: string): Api {
         await leaveIfDeactivated()
         throw new Error('Não deu para cancelar: o estoque já pegou este pedido.')
       }
+    },
+
+    async updateStatus(request, status, stockNotes) {
+      // Quem atendeu (assigned_to) é gravado pelo banco.
+      const { data, error } = await db
+        .from('replenishment_requests')
+        .update({ status, stock_notes: stockNotes })
+        .eq('id', request.id)
+        // Sem isto, dois aparelhos pegariam o mesmo pedido e o segundo não ficaria sabendo.
+        .eq('status', request.status)
+        .select('id')
+      if (error && error.code !== INVALID_STATUS) throw explain(error)
+      if (error || data.length === 0) {
+        await leaveIfDeactivated()
+        throw new Error('Outro aparelho já mudou este pedido. Confira como ele está agora.')
+      }
+    },
+
+    async listHistory(filter, offset) {
+      const { data, error } = await history(filter)
+        .order('created_at', { ascending: false })
+        // O id desempata: sem ordem fixa, uma linha poderia repetir ou faltar entre páginas.
+        .order('id')
+        // Uma linha a mais só para saber se existe próxima página.
+        .range(offset, offset + HISTORY_PAGE)
+      if (error) throw explain(error)
+      if (data.length === 0) await leaveIfDeactivated()
+      const rows = data as unknown as ReplenishmentRequest[]
+      return { rows: rows.slice(0, HISTORY_PAGE), hasMore: rows.length > HISTORY_PAGE }
+    },
+
+    async exportHistory(filter) {
+      const rows: ReplenishmentRequest[] = []
+      // Continua do último id, não da posição: pedido que sai do filtro no meio deslocaria as páginas e outro sumiria.
+      for (;;) {
+        const page = history(filter).order('id').limit(EXPORT_PAGE)
+        const last = rows.at(-1)
+        const { data, error } = await (last ? page.gt('id', last.id) : page)
+        if (error) throw explain(error)
+        rows.push(...(data as unknown as ReplenishmentRequest[]))
+        if (data.length < EXPORT_PAGE) break
+      }
+      if (rows.length === 0) await leaveIfDeactivated()
+      return rows.sort((a, b) => a.created_at.localeCompare(b.created_at))
+    },
+
+    async listLogs(requestId) {
+      const { data, error } = await db
+        .from('request_logs')
+        .select('id, from_status, to_status, note, created_at, actor:profiles!actor_id(name)')
+        .eq('request_id', requestId)
+        .order('created_at')
+      if (error) throw explain(error)
+      return data as unknown as RequestLog[]
     },
 
     async photoSrc(path) {

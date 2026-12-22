@@ -1,5 +1,6 @@
+import { formatWhen } from '@/components/request'
 import { expect, test, vi } from 'vitest'
-import { newId, ownOutOfStock, recentItems, requestsOnScreen } from './requests'
+import { dayRange, newId, ownOutOfStock, recentItems, requestsOnScreen, stockQueue } from './requests'
 import type { ReplenishmentRequest } from './types'
 import { toEmail, toUsername } from './username'
 
@@ -42,4 +43,26 @@ test('id do pedido é um UUID válido mesmo sem https', () => {
   vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
   expect(newId()).toMatch(uuid)
   vi.unstubAllGlobals()
+})
+
+test('fila do estoque: urgente primeiro, depois o mais antigo, só pedidos em aberto', () => {
+  const list = [
+    request({ id: 'novo', status: 'pendente', priority: 'normal', created_at: '2026-01-03' }),
+    request({ id: 'urgente', status: 'pendente', priority: 'urgente', created_at: '2026-01-04' }),
+    request({ id: 'antigo', status: 'em_separacao', priority: 'normal', created_at: '2026-01-01' }),
+    request({ id: 'pronto', status: 'entregue', priority: 'urgente', created_at: '2026-01-01' }),
+  ]
+  expect(stockQueue(list).map((r) => r.id)).toEqual(['urgente', 'antigo', 'novo'])
+})
+
+test('o último dia do filtro entra inteiro', () => {
+  const { start, end } = dayRange({ from: '2026-01-31', to: '2026-01-31' })
+  expect(new Date(end!).getTime() - new Date(start!).getTime()).toBe(24 * 60 * 60 * 1000)
+  expect(dayRange({ from: '', to: '' })).toEqual({ start: undefined, end: undefined })
+})
+
+test('data de outro ano mostra o ano', () => {
+  const now = new Date()
+  expect(formatWhen(new Date(now.getFullYear() - 1, 0, 5, 12).toISOString())).toContain(String(now.getFullYear() - 1))
+  expect(formatWhen(now.toISOString())).toMatch(/^\d\d:\d\d$/)
 })

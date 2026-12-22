@@ -209,6 +209,11 @@ describe('vendedor', () => {
 })
 
 describe('estoquista e admin', () => {
+  it('não registra o atendimento em nome de outro', async () => {
+    await as(EST, `update replenishment_requests set status = 'em_separacao', assigned_to = '${ADM}' where id = '${REQ}'`)
+    expect(await as(V1, `select assigned_to from replenishment_requests where id = '${REQ}'`)).toEqual([{ assigned_to: EST }])
+  })
+
   it.each([['estoquista', EST], ['admin', ADM]])('%s atende o pedido e cada passo vira log', async (_, uid) => {
     await as(
       uid,

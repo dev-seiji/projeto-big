@@ -1,26 +1,22 @@
 import { Camera, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { formatWhen, Photo, STATUS_STYLE, Tags } from '@/components/request'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
 import { compressPhoto } from '@/lib/photo'
-import { newId, outOfStockKey, ownOutOfStock, recentItems, requestsOnScreen, STATUS_LABEL } from '@/lib/requests'
+import { newId, outOfStockKey, recentItems, requestsOnScreen, STATUS_LABEL } from '@/lib/requests'
 import { playAlert, unlockSound } from '@/lib/sound'
-import type { Profile, ReplenishmentRequest, Status } from '@/lib/types'
-import { useRequests } from '@/lib/useRequests'
+import type { Profile, ReplenishmentRequest } from '@/lib/types'
+import type { RequestFeed } from '@/lib/useRequests'
 
-export function Solicitar({ profile }: { profile: Profile }) {
-  const { requests, live, error, reload } = useRequests()
-
-  useEffect(() => {
-    addEventListener('click', unlockSound)
-    return () => removeEventListener('click', unlockSound)
-  }, [])
+export function Solicitar({ profile, feed }: { profile: Profile; feed: RequestFeed }) {
+  const { requests, live, error, reload } = feed
 
   return (
     <main className="mx-auto grid w-full max-w-5xl flex-1 content-start gap-6 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-10 md:py-8">
-      {requests && <OutOfStockAlert requests={ownOutOfStock(requests, profile.id)} profileId={profile.id} />}
+      <h1 className="sr-only">Pedir reposição</h1>
       <RequestForm suggestions={recentItems(requests ?? [])} onSent={reload} />
       <section aria-labelledby="pedidos">
         <div className="mb-3 flex items-baseline justify-between gap-4">
@@ -36,7 +32,8 @@ export function Solicitar({ profile }: { profile: Profile }) {
   )
 }
 
-function OutOfStockAlert({ requests, profileId }: { requests: ReplenishmentRequest[]; profileId: string }) {
+/** Fica na moldura do app: a loja precisa saber da falta em qualquer tela. */
+export function OutOfStockAlert({ requests, profileId }: { requests: ReplenishmentRequest[]; profileId: string }) {
   const storageKey = `avisos-vistos:${profileId}`
   const [seen, setSeen] = useState<string[]>(() => JSON.parse(localStorage.getItem(storageKey) ?? '[]'))
   const known = useRef<Set<string>>(null)
@@ -50,6 +47,11 @@ function OutOfStockAlert({ requests, profileId }: { requests: ReplenishmentReque
     known.current = new Set(current)
   }, [keys])
 
+  useEffect(() => {
+    addEventListener('click', unlockSound)
+    return () => removeEventListener('click', unlockSound)
+  }, [])
+
   function dismiss() {
     const all = requests.map(outOfStockKey)
     localStorage.setItem(storageKey, JSON.stringify(all))
@@ -57,7 +59,7 @@ function OutOfStockAlert({ requests, profileId }: { requests: ReplenishmentReque
   }
 
   return (
-    <div role="alert" className="empty:hidden md:col-span-2">
+    <div role="alert" className="mx-auto w-full max-w-5xl px-4 pt-4 empty:hidden">
       {pending.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-4 bg-destructive p-4 text-white">
           <div>
@@ -244,16 +246,9 @@ function RequestForm({ suggestions, onSent }: { suggestions: string[]; onSent: (
   )
 }
 
-const STATUS_STYLE: Record<Status, string> = {
-  pendente: 'border-l-input',
-  em_separacao: 'border-l-primary',
-  entregue: 'border-l-done',
-  sem_estoque: 'border-l-destructive',
-  cancelada: 'border-l-border',
-}
-
-function RequestList({ requests, profileId, onChange }: { requests?: ReplenishmentRequest[]; profileId: string; onChange: () => void }) {
+function RequestList({ requests, profileId, onChange }: { requests?: ReplenishmentRequest[]; profileId: string; onChange: () => Promise<void> }) {
   const [error, setError] = useState('')
+  const [canceling, setCanceling] = useState<string[]>([])
   if (!requests) return <p>Carregando pedidos…</p>
   const visible = requestsOnScreen(requests)
   if (visible.length === 0) return <p>Nenhum pedido ainda. O primeiro que você enviar aparece aqui.</p>
@@ -261,21 +256,23 @@ function RequestList({ requests, profileId, onChange }: { requests?: Replenishme
   async function cancel(request: ReplenishmentRequest) {
     if (!confirm(`Cancelar o pedido de ${request.item_description}?`)) return
     setError('')
+    setCanceling((ids) => [...ids, request.id])
     try {
       await api.cancelRequest(request.id)
     } catch (e) {
       setError((e as Error).message)
     }
-    onChange()
+    await onChange()
+    setCanceling((ids) => ids.filter((id) => id !== request.id))
   }
 
   return (
     <>
       {error && <p role="alert" className="mb-3 font-semibold text-destructive">{error}</p>}
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {visible.map((r) => (
           <li key={r.id} className={`flex gap-3 border-l-8 bg-card p-3 ${STATUS_STYLE[r.status]}`}>
-            {r.photo_url && <Photo path={r.photo_url} />}
+            {r.photo_url && <Photo path={r.photo_url} item={r.item_description} />}
             <div className="min-w-0 flex-1">
               <p className="text-lg leading-tight font-semibold break-words">
                 {r.requested_qty} × {r.item_description}
@@ -285,13 +282,12 @@ function RequestList({ requests, profileId, onChange }: { requests?: Replenishme
               </p>
               <p className="mt-1 flex flex-wrap items-center gap-2">
                 <strong className={r.status === 'sem_estoque' ? 'text-destructive' : ''}>{STATUS_LABEL[r.status]}</strong>
-                {r.priority === 'urgente' && <span className="rounded-sm bg-destructive px-2 font-semibold text-white">Urgente</span>}
-                {r.needs_label_and_price && <span className="rounded-sm bg-tag px-2">Etiqueta e preço</span>}
+                <Tags request={r} />
               </p>
               {r.stock_notes && <p>{r.stock_notes}</p>}
             </div>
             {r.status === 'pendente' && r.requested_by === profileId && (
-              <Button variant="ghost" size="sm" className="self-start text-destructive" onClick={() => cancel(r)}
+              <Button variant="ghost" size="sm" className="self-start text-destructive" disabled={canceling.includes(r.id)} onClick={() => cancel(r)}
                 aria-label={`Cancelar pedido de ${r.item_description}`}>
                 Cancelar
               </Button>
@@ -301,24 +297,4 @@ function RequestList({ requests, profileId, onChange }: { requests?: Replenishme
       </ul>
     </>
   )
-}
-
-function Photo({ path }: { path: string }) {
-  const [src, setSrc] = useState('')
-  useEffect(() => {
-    let current = true
-    // Sem a foto o pedido continua legível, então a falha só deixa o espaço vazio.
-    api.photoSrc(path).then((url) => current && setSrc(url), () => {})
-    return () => {
-      current = false
-    }
-  }, [path])
-  return src ? <img src={src} alt="" className="size-16 shrink-0 object-cover" /> : <span className="size-16 shrink-0 bg-muted" />
-}
-
-function formatWhen(iso: string) {
-  const date = new Date(iso)
-  const time = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-  const today = date.toDateString() === new Date().toDateString()
-  return today ? time : `${date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${time}`
 }

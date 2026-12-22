@@ -88,6 +88,11 @@ begin
     raise exception 'O pedido não pode ir de % para %.', old.status, new.status using errcode = 'check_violation';
   end if;
 
+  -- Quem atendeu é sempre quem está logado: o valor enviado não conta.
+  if private.active_role() in ('estoquista', 'admin') then
+    new.assigned_to := case when new.status = 'cancelada' then old.assigned_to else (select auth.uid()) end;
+  end if;
+
   new.updated_at := now();
   new.completed_at := case when new.status in ('entregue', 'cancelada') then now() end;
   return new;

@@ -98,3 +98,30 @@ test('foto sem internet culpa a internet, não a foto', async () => {
   })
   await expect(client.createRequest({ id: 'a' } as NewRequest, new Blob(['foto']))).rejects.toThrow('Sem conexão')
 })
+
+test('exportação continua do último id, para pedido que muda no meio não esconder outro', async () => {
+  saveSession(3600)
+  const row = (n: number) => ({ id: String(n).padStart(4, '0'), created_at: String(5000 - n) })
+  const asked: (string | null)[] = []
+  const client = api((url) => {
+    const after = new URL(url).searchParams.get('id')
+    asked.push(after)
+    return json(200, after ? [row(1000)] : Array.from({ length: 1000 }, (_, n) => row(n)))
+  })
+  const rows = await client.exportHistory({ from: '', to: '', status: 'pendente', urgentOnly: false })
+  expect(asked).toEqual([null, 'gt.0999'])
+  expect(rows).toHaveLength(1001)
+  expect(rows[0].id).toBe('1000')
+})
+
+test('falta em aberto não entra no limite dos finalizados', async () => {
+  saveSession(3600)
+  const asked: URLSearchParams[] = []
+  const client = api((url) => {
+    asked.push(new URL(url).searchParams)
+    return json(200, [{ id: 'a', created_at: '1', updated_at: '1' }])
+  })
+  await client.listRequests()
+  const withMissing = asked.filter((q) => q.get('status')?.includes('sem_estoque'))
+  expect(withMissing.map((q) => q.get('limit'))).toEqual([null])
+})

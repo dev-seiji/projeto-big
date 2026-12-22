@@ -7,7 +7,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createSupabaseApi } from '../../src/lib/supabase'
-import type { Api, NewRequest, Profile, ReplenishmentRequest, Role } from '../../src/lib/types'
+import type { Api, HistoryFilter, NewRequest, Profile, ReplenishmentRequest, Role } from '../../src/lib/types'
 import { toEmail } from '../../src/lib/username'
 import { startLocalSupabase } from './local-supabase'
 
@@ -227,7 +227,84 @@ describe('pedidos', () => {
       { actor_id: devices.loja1.profile.id, to_status: 'pendente' },
       { actor_id: devices.estoque.profile.id, to_status: 'entregue' },
     ])
-    expect((await devices.admin.raw.from('request_logs').delete().eq('request_id', id)).error?.code).toBe(DENIED)
+    const table = () => devices.admin.raw.from('request_logs')
+    expect((await table().delete().eq('request_id', id)).error?.code).toBe(DENIED)
+    expect((await table().update({ note: 'x' }).eq('request_id', id)).error?.code).toBe(DENIED)
+    expect((await table().insert({ request_id: id, to_status: 'entregue' })).error?.code).toBe(DENIED)
+  })
+})
+
+describe('estoque', () => {
+  it('atende o pedido passo a passo, e a nota da falta não sobra depois da entrega', async () => {
+    const { api } = devices.estoque
+    let order = await create(devices.loja1)
+    await api.updateStatus(order, 'em_separacao', null)
+    order = (await find(devices.loja1, order.id))!
+    expect(order).toMatchObject({ status: 'em_separacao', assignee: { name: devices.estoque.profile.name } })
+    await api.updateStatus(order, 'sem_estoque', 'Chega sexta')
+    order = (await find(devices.loja1, order.id))!
+    expect(order).toMatchObject({ status: 'sem_estoque', stock_notes: 'Chega sexta' })
+    await api.updateStatus(order, 'entregue', null)
+    expect(await find(devices.loja1, order.id)).toMatchObject({ status: 'entregue', stock_notes: null })
+    expect(await devices.loja1.api.listLogs(order.id)).toMatchObject([
+      { from_status: null, to_status: 'pendente', actor: { name: devices.loja1.profile.name } },
+      { from_status: 'pendente', to_status: 'em_separacao', note: null },
+      { from_status: 'em_separacao', to_status: 'sem_estoque', note: 'Chega sexta' },
+      { from_status: 'sem_estoque', to_status: 'entregue', note: null, actor: { name: devices.estoque.profile.name } },
+    ])
+  })
+
+  it('dois aparelhos pegam o mesmo pedido: só um consegue', async () => {
+    const order = await create(devices.loja1)
+    const results = await Promise.allSettled(
+      [devices.estoque, devices.admin].map(({ api }) => api.updateStatus(order, 'em_separacao', null)),
+    )
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(results.find((r) => r.status === 'rejected')?.reason.message).toContain('Outro aparelho')
+  })
+
+  it('loja não atende pedido', async () => {
+    const order = await create(devices.loja1)
+    await expect(devices.loja1.api.updateStatus(order, 'entregue', null)).rejects.toThrow()
+    expect(await find(devices.loja1, order.id)).toMatchObject({ status: 'pendente' })
+  })
+})
+
+describe('histórico', () => {
+  const all: HistoryFilter = { from: '', to: '', status: '', urgentOnly: false }
+  const day = (offset: number) => {
+    const date = new Date(Date.now() + offset * 86_400_000)
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+  }
+  const has = async (filter: Partial<HistoryFilter>, id: string) =>
+    (await devices.loja2.api.listHistory({ ...all, ...filter }, 0)).rows.some((r) => r.id === id)
+
+  it('filtra por dia, situação e urgência', async () => {
+    const fields = request({ priority: 'urgente' })
+    await devices.loja1.api.createRequest(fields, null)
+    expect(await has({ from: day(0), to: day(0), status: 'pendente', urgentOnly: true }, fields.id)).toBe(true)
+    expect(await has({ to: day(-1) }, fields.id)).toBe(false)
+    expect(await has({ from: day(1) }, fields.id)).toBe(false)
+    expect(await has({ status: 'entregue' }, fields.id)).toBe(false)
+    const { id } = await create(devices.loja1)
+    expect(await has({}, id)).toBe(true)
+    expect(await has({ urgentOnly: true }, id)).toBe(false)
+  })
+
+  // Só no local: encheria o projeto da nuvem com mais de mil pedidos.
+  it.runIf(!cloud)('pagina sem repetir e exporta além do limite de mil linhas', async () => {
+    const rows = Array.from({ length: 1005 }, () => ({ item_description: `Lote ${run}`, requested_qty: 1, priority: 'urgente' }))
+    const { error } = await devices.loja1.raw.from('replenishment_requests').insert(rows)
+    expect(error).toBeNull()
+    const lot = (list: ReplenishmentRequest[]) => list.filter((r) => r.item_description === `Lote ${run}`)
+
+    const first = await devices.loja1.api.listHistory(all, 0)
+    const second = await devices.loja1.api.listHistory(all, 50)
+    expect(first).toMatchObject({ hasMore: true })
+    expect(new Set([...first.rows, ...second.rows].map((r) => r.id)).size).toBe(100)
+    const exported = lot(await devices.loja1.api.exportHistory(all))
+    expect(exported).toHaveLength(1005)
+    expect(new Set(exported.map((r) => r.id)).size).toBe(1005)
   })
 })
 

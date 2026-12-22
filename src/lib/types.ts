@@ -32,6 +32,25 @@ export interface ReplenishmentRequest {
   updated_at: string
   completed_at: string | null
   requester: { name: string } | null
+  /** Último aparelho do estoque que mexeu no pedido. */
+  assignee: { name: string } | null
+}
+
+export interface RequestLog {
+  id: string
+  from_status: Status | null
+  to_status: Status
+  note: string | null
+  created_at: string
+  actor: { name: string } | null
+}
+
+export interface HistoryFilter {
+  /** Dias no formato AAAA-MM-DD, no fuso do aparelho; vazio = sem limite. */
+  from: string
+  to: string
+  status: Status | ''
+  urgentOnly: boolean
 }
 
 export type NewRequest = Pick<
@@ -66,6 +85,14 @@ export interface Api {
   /** Repetir a chamada com o mesmo `id` não duplica o pedido. */
   createRequest(request: NewRequest, photo: Blob | null): Promise<void>
   cancelRequest(id: string): Promise<void>
+  /** Falha se outro aparelho mudou o pedido depois que ele apareceu nesta tela. */
+  updateStatus(request: ReplenishmentRequest, status: Status, stockNotes: string | null): Promise<void>
+  /** Uma página do histórico, do mais novo ao mais antigo. */
+  listHistory(filter: HistoryFilter, offset: number): Promise<{ rows: ReplenishmentRequest[]; hasMore: boolean }>
+  /** Tudo o que o filtro alcança, do mais antigo ao mais novo. */
+  exportHistory(filter: HistoryFilter): Promise<ReplenishmentRequest[]>
+  /** Cada passo do pedido, na ordem em que aconteceu. */
+  listLogs(requestId: string): Promise<RequestLog[]>
   /** Endereço temporário para exibir a foto. */
   photoSrc(path: string): Promise<string>
   /** Chama `onChange` a cada mudança em pedidos; devolve a função que cancela. */

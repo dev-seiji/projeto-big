@@ -1,14 +1,28 @@
-import type { Api, Profile, ReplenishmentRequest } from './types'
+import { dayRange } from './requests'
+import type { Api, HistoryFilter, Profile, ReplenishmentRequest, RequestLog } from './types'
 import { toUsername } from './username'
 
 /** Dados fictícios no navegador. Abas do mesmo navegador funcionam como aparelhos diferentes. */
-const DB = 'demo-db'
+const DB = 'demo-db-2'
 const SESSION = 'demo-session'
 
 interface DemoDb {
   users: Profile[]
   requests: ReplenishmentRequest[]
   photos: Record<string, string>
+  logs: (RequestLog & { request_id: string })[]
+}
+
+function addLog(db: DemoDb, request: ReplenishmentRequest, from: RequestLog['from_status'], actor: string, at: string) {
+  db.logs.push({
+    id: id(),
+    request_id: request.id,
+    from_status: from,
+    to_status: request.status,
+    note: request.stock_notes,
+    created_at: at,
+    actor: { name: actor },
+  })
 }
 
 const id = () => Math.random().toString(36).slice(2) + Date.now().toString(36)
@@ -49,11 +63,13 @@ function seed(): DemoDb {
     updated_at: minutesAgo(minutes),
     completed_at: null,
     requester: { name: users[by].name },
+    assignee: ['em_separacao', 'sem_estoque', 'entregue'].includes(fields.status ?? '') ? { name: users[2].name } : null,
     ...fields,
   })
-  return {
+  const db: DemoDb = {
     users,
     photos: {},
+    logs: [],
     requests: [
       request(0, 4, { item_description: 'Luva nitrílica M', item_code: 'EX-204', requested_qty: 5, current_qty: 1, needs_label_and_price: true, priority: 'urgente' }),
       request(1, 12, { item_description: 'Fita isolante 20 m', requested_qty: 10, status: 'em_separacao' }),
@@ -61,6 +77,11 @@ function seed(): DemoDb {
       request(1, 90, { item_description: 'Trena 5 m', requested_qty: 3, status: 'entregue', completed_at: minutesAgo(70) }),
     ],
   }
+  for (const r of db.requests) {
+    addLog(db, { ...r, status: 'pendente', stock_notes: null }, null, r.requester!.name, r.created_at)
+    if (r.assignee) addLog(db, r, 'pendente', r.assignee.name, r.completed_at ?? r.updated_at)
+  }
+  return db
 }
 
 export function createDemoApi(): Api {
@@ -82,6 +103,19 @@ export function createDemoApi(): Api {
   }
 
   const me = () => read().users.find((u) => u.id === sessionStorage.getItem(SESSION) && u.active) ?? null
+
+  function history(filter: HistoryFilter) {
+    const { start = '', end = '9' } = dayRange(filter)
+    return read()
+      .requests.filter(
+        (r) =>
+          r.created_at >= start &&
+          r.created_at < end &&
+          (!filter.status || r.status === filter.status) &&
+          (!filter.urgentOnly || r.priority === 'urgente'),
+      )
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+  }
 
   return {
     currentProfile: async () => me(),
@@ -113,7 +147,7 @@ export function createDemoApi(): Api {
       write((db) => {
         if (photo_url && src) db.photos[photo_url] = src
         const now = new Date().toISOString()
-        db.requests.push({
+        const created: ReplenishmentRequest = {
           ...request,
           photo_url,
           stock_notes: null,
@@ -124,7 +158,10 @@ export function createDemoApi(): Api {
           updated_at: now,
           completed_at: null,
           requester: { name: user.name },
-        })
+          assignee: null,
+        }
+        db.requests.push(created)
+        addLog(db, created, null, user.name, now)
       })
     },
 
@@ -134,8 +171,34 @@ export function createDemoApi(): Api {
         if (request?.status !== 'pendente') throw new Error('Não deu para cancelar: o estoque já pegou este pedido.')
         request.status = 'cancelada'
         request.updated_at = request.completed_at = new Date().toISOString()
+        addLog(db, request, 'pendente', me()!.name, request.updated_at)
       })
     },
+
+    async updateStatus({ id: requestId, status: expected }, status, stockNotes) {
+      const user = me()!
+      write((db) => {
+        const request = db.requests.find((r) => r.id === requestId)
+        if (request?.status !== expected) throw new Error('Outro aparelho já mudou este pedido. Confira como ele está agora.')
+        const now = new Date().toISOString()
+        Object.assign(request, {
+          status,
+          stock_notes: stockNotes,
+          assigned_to: user.id,
+          assignee: { name: user.name },
+          updated_at: now,
+          completed_at: status === 'entregue' ? now : null,
+        })
+        addLog(db, request, expected, user.name, now)
+      })
+    },
+
+    async listHistory(filter, offset) {
+      const rows = history(filter).reverse()
+      return { rows: rows.slice(offset, offset + 50), hasMore: rows.length > offset + 50 }
+    },
+    exportHistory: async (filter) => history(filter),
+    listLogs: async (requestId) => read().logs.filter((log) => log.request_id === requestId),
 
     photoSrc: async (path) => read().photos[path],
 

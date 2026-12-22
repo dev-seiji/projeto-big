@@ -5,6 +5,9 @@
 @import "@fontsource/barlow/600.css";
 @import "@fontsource/barlow/700.css";
 
+/* O app só tem tema claro: sem isto, os estilos dark: do shadcn valem no aparelho em modo escuro. */
+@custom-variant dark (&:is(.dark *));
+
 @theme inline {
   --font-sans: "Barlow", sans-serif;
   --color-background: var(--background);
@@ -51,6 +54,6 @@
     @apply border-border outline-ring;
   }
   body {
-    @apply bg-background font-sans text-base text-foreground;
+    @apply bg-background font-sans text-base wrap-anywhere text-foreground;
   }
 }

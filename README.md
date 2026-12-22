@@ -6,9 +6,9 @@ Feito com React, Vite, TypeScript, Tailwind CSS, shadcn/ui e Supabase. A hospeda
 
 ## Situação
 
-Pronto: login por aparelho, cadastro de aparelhos (`/admin`), pedido de reposição (`/solicitar`), banco com regras de acesso (RLS) e função de administração.
+Pronto: login por aparelho, cadastro de aparelhos (`/admin`), pedido de reposição (`/solicitar`), fila do estoque com alertas (`/estoque`), histórico com exportação CSV (`/historico`), banco com regras de acesso (RLS) e função de administração.
 
-Falta: fila do estoque (`/estoque`), histórico com exportação CSV (`/historico`) e publicação. O banco e a função ainda não rodaram num projeto Supabase real.
+Falta: teste em celular físico e publicação. O banco e a função ainda não rodaram num projeto Supabase real.
 
 ## Rodar com dados fictícios
 

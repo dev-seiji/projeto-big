@@ -1,13 +1,29 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes } from 'react-router'
 import { Button } from './components/ui/button'
 import { api, isDemo } from './lib/api'
+import { ownOutOfStock } from './lib/requests'
 import type { Profile, Role } from './lib/types'
+import { useNewRequestAlert, useRequests } from './lib/useRequests'
 import { Admin } from './pages/Admin'
+import { Estoque } from './pages/Estoque'
+import { Historico } from './pages/Historico'
 import { Login } from './pages/Login'
-import { Solicitar } from './pages/Solicitar'
+import { OutOfStockAlert, Solicitar } from './pages/Solicitar'
 
-const HOME: Record<Role, string> = { vendedor: '/solicitar', estoquista: '/estoque', admin: '/admin' }
+interface Page {
+  path: string
+  label: string
+  roles: Role[]
+}
+
+/** A primeira página de cada perfil é a tela inicial dele. */
+const PAGES: Page[] = [
+  { path: '/estoque', label: 'Estoque', roles: ['estoquista', 'admin'] },
+  { path: '/solicitar', label: 'Pedir', roles: ['vendedor', 'admin'] },
+  { path: '/historico', label: 'Histórico', roles: ['vendedor', 'estoquista', 'admin'] },
+  { path: '/admin', label: 'Aparelhos', roles: ['admin'] },
+]
 
 export function App() {
   // undefined = ainda conferindo a sessão salva
@@ -44,13 +60,26 @@ export function App() {
     )
   if (profile === undefined) return <p className="p-6">Abrindo…</p>
   if (profile === null) return <Login onSignIn={setProfile} />
+  // key: outra conta neste aparelho começa com a tela zerada
+  return <Shell key={profile.id} profile={profile} onSignOut={() => setProfile(null)} />
+}
 
-  const home = HOME[profile.role]
-  const canRequest = profile.role !== 'estoquista'
+/** Pedidos ao vivo e alertas ficam aqui para valer em qualquer tela, inclusive no histórico. */
+function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void }) {
+  const feed = useRequests()
+  const [soundOn, setSoundOn] = useState(false)
+  useNewRequestAlert(profile.role === 'vendedor' ? undefined : feed.requests, soundOn)
+  const pages = PAGES.filter((page) => page.roles.includes(profile.role))
+  const screens: Record<string, ReactNode> = {
+    '/estoque': <Estoque feed={feed} soundOn={soundOn} onSoundChange={setSoundOn} />,
+    '/solicitar': <Solicitar profile={profile} feed={feed} />,
+    '/historico': <Historico />,
+    '/admin': <Admin profile={profile} />,
+  }
 
   async function signOut() {
     await api.signOut()
-    setProfile(null)
+    onSignOut()
   }
 
   return (
@@ -58,30 +87,29 @@ export function App() {
       <header className="flex flex-wrap items-center gap-x-5 gap-y-1 bg-primary px-4 py-2 text-primary-foreground">
         <strong className="text-lg">{profile.name}</strong>
         {isDemo && <span className="rounded-sm bg-tag px-2 text-foreground">Dados fictícios</span>}
-        {profile.role === 'admin' && (
-          <nav className="flex gap-1">
-            {[['/admin', 'Aparelhos'], ['/solicitar', 'Pedir']].map(([to, label]) => (
-              <NavLink
-                key={to}
-                to={to}
-                className="grid min-h-11 place-items-center px-3 outline-white focus-visible:outline-2 aria-[current=page]:font-semibold aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
-              >
-                {label}
-              </NavLink>
-            ))}
-          </nav>
-        )}
+        <nav className="order-last flex w-full flex-wrap gap-1 md:order-none md:w-auto">
+          {pages.map(({ path, label }) => (
+            <NavLink
+              key={path}
+              to={path}
+              className="grid min-h-11 place-items-center px-3 outline-white focus-visible:outline-2 aria-[current=page]:font-semibold aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
+            >
+              {label}
+            </NavLink>
+          ))}
+        </nav>
         <button type="button" onClick={signOut} className="ml-auto min-h-11 px-2 font-semibold outline-white focus-visible:outline-2">
           Sair
         </button>
       </header>
+      {profile.role !== 'estoquista' && feed.requests && (
+        <OutOfStockAlert requests={ownOutOfStock(feed.requests, profile.id)} profileId={profile.id} />
+      )}
       <Routes>
-        {canRequest && <Route path="/solicitar" element={<Solicitar key={profile.id} profile={profile} />} />}
-        {profile.role === 'admin' && <Route path="/admin" element={<Admin profile={profile} />} />}
-        {profile.role === 'estoquista' && (
-          <Route path="/estoque" element={<p className="p-6 text-lg">A fila do estoque chega na próxima entrega.</p>} />
-        )}
-        <Route path="*" element={<Navigate to={home} replace />} />
+        {pages.map(({ path }) => (
+          <Route key={path} path={path} element={screens[path]} />
+        ))}
+        <Route path="*" element={<Navigate to={pages[0].path} replace />} />
       </Routes>
     </div>
   )
