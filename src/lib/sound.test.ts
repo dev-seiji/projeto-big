@@ -1,3 +1,6 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 /** Áudio de mentira. `allowed` diz se o navegador deixa tocar. */
@@ -121,11 +124,35 @@ test('tela apagada no meio do aviso: o resto da nota não soa na volta', async (
   expect(FakeAudio.all[0].tones.map((t) => t.connected)).toEqual([false, false])
 })
 
-test('Ativar alertas com o som ainda suspenso toca o som de teste', async () => {
+test('Ativar alertas pelo teclado, com o som ainda suspenso, toca o som de teste', async () => {
+  // Tab não conta como gesto para o navegador: o som segue suspenso.
+  FakeAudio.allowed = false
+  sound.unlockSound()
+  await settle()
+  // Enter chega como keydown, click e o próprio botão.
+  FakeAudio.allowed = true
+  sound.unlockSound()
+  sound.unlockSound()
   sound.unlockSound()
   void sound.playAlert()
   await settle()
   expect(tones()).toBe(2)
+})
+
+test('a tela acompanha o bloqueio: some ao liberar e volta se o áudio parar', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const box = document.createElement('div')
+  const root = createRoot(box)
+  act(() => root.render(createElement(() => (sound.useSoundBlocked() ? 'bloqueado' : 'liberado'))))
+  expect(box.textContent).toBe('bloqueado')
+  await act(async () => {
+    sound.unlockSound()
+    await settle()
+  })
+  expect(box.textContent).toBe('liberado')
+  act(() => FakeAudio.all[0].block())
+  expect(box.textContent).toBe('bloqueado')
+  act(() => root.unmount())
 })
 
 test('nota que não saiu na hora é desligada, para não soar quando o relógio do áudio voltar a andar', async () => {

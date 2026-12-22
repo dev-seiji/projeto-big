@@ -282,8 +282,9 @@ test.each([
   expect(await update(at('b', 'cancelada', 7), at('c', 'pendente', 6))).toBe(0)
   expect(await update(at('b', 'cancelada', 7), at('c', 'pendente', 6))).toBe(0)
   // Quem não é da loja só vê a faixa do Acabou, mesmo em pedido próprio.
-  if (role !== 'vendedor') expect(await update({ ...at('c', 'sem_estoque', 8), requested_by: 'outro' })).toBe(0)
-  expect(document.body.textContent.includes('Acabou no estoque')).toBe(role === 'admin')
+  // E a loja não vê nem ouve o Acabou de outra loja.
+  expect(await update({ ...at('c', 'sem_estoque', 8), requested_by: 'outro' })).toBe(0)
+  expect(Boolean(button('Entendi'))).toBe(role === 'admin')
 })
 
 test('pedido ou falta antiga que some da lista por um instante e volta não toca de novo', async () => {
@@ -315,7 +316,10 @@ test('o som volta ao mostrar a página, não ao esconder; e o teclado também o 
   expect(resumeSound).toHaveBeenCalledTimes(1)
   visible.mockRestore()
   expect(unlockSound).not.toHaveBeenCalled()
-  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+  // Na captura: vale mesmo se um campo segurar a tecla.
+  const field = document.querySelector('input')!
+  field.addEventListener('keydown', (e) => e.stopPropagation())
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
   expect(unlockSound).toHaveBeenCalledTimes(1)
 })
 
