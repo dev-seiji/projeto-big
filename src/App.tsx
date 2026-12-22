@@ -69,6 +69,7 @@ export function App() {
 function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void }) {
   const feed = useRequests()
   const [soundOn, setSoundOn] = useState(false)
+  const [lost, setLost] = useState('')
   useNewRequestAlert(profile.role === 'vendedor' ? undefined : feed.requests, soundOn)
   // O celular pode suspender o som com a tela apagada, e às vezes só um toque o traz de volta.
   useEffect(() => {
@@ -78,7 +79,7 @@ function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void
   const pages = PAGES.filter((page) => page.roles.includes(profile.role))
   const screens: Record<string, ReactNode> = {
     '/estoque': <Estoque feed={feed} soundOn={soundOn} onSoundChange={setSoundOn} />,
-    '/solicitar': <Solicitar profile={profile} feed={feed} />,
+    '/solicitar': <Solicitar profile={profile} feed={feed} onLost={setLost} />,
     '/historico': <Historico />,
     '/admin': <Admin profile={profile} />,
   }
@@ -110,6 +111,12 @@ function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void
       </header>
       {profile.role !== 'estoquista' && feed.requests && (
         <OutOfStockAlert requests={ownOutOfStock(feed.requests, profile.id)} profileId={profile.id} />
+      )}
+      {lost && (
+        <div role="alert" className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-4 px-4 pt-4">
+          <p className="font-semibold text-destructive">{lost}</p>
+          <Button variant="outline" onClick={() => setLost('')}>Entendi</Button>
+        </div>
       )}
       <Routes>
         {pages.map(({ path }) => (

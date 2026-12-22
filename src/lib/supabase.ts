@@ -65,6 +65,7 @@ export function createSupabaseApi(url: string, key: string): Api {
     const { error } = await db.functions.invoke('admin-users', { body })
     if (error instanceof FunctionsHttpError) {
       const answer = await error.context.json().catch(() => null)
+      if (error.context.status === 401 || error.context.status === 403) await leaveIfDeactivated()
       throw new Error(answer?.error ?? 'Não foi possível salvar. Tente de novo.')
     }
     if (error) throw explain(error)
@@ -220,6 +221,7 @@ export function createSupabaseApi(url: string, key: string): Api {
         .eq('request_id', requestId)
         .order('created_at')
       if (error) throw explain(error)
+      if (data.length === 0) await leaveIfDeactivated()
       return data as unknown as RequestLog[]
     },
 

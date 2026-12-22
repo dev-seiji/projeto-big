@@ -380,6 +380,15 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
       return new Response(null, { status: 204 })
     }
 
+    // Só o que a função admin-users usa: achar a conta pelo e-mail.
+    if (route === 'POST admin/generate_link') {
+      if (claims.role !== 'service_role') return fail(403, 'not_admin', 'User not allowed')
+      const { type, email } = await readBody()
+      const found = [...users.values()].find((u) => u.email === email)
+      if (type !== 'magiclink' || !found) return unsupported('generate_link fora de conta existente')
+      return json(200, { ...publicUser(found), action_link: '', email_otp: '', hashed_token: '', redirect_to: '', verification_type: type })
+    }
+
     const admin = /^admin\/users(?:\/([0-9a-f-]{36}))?$/i.exec(path)
     if (!admin) return unsupported(`auth ${route}`)
     if (claims.role !== 'service_role') return fail(403, 'not_admin', 'User not allowed')

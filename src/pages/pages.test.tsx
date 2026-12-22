@@ -6,10 +6,11 @@ import { api } from '@/lib/api'
 import type { Profile, ReplenishmentRequest } from '@/lib/types'
 import { useRequests } from '@/lib/useRequests'
 import { Photo } from '@/components/request'
+import { Admin } from './Admin'
 import { Estoque } from './Estoque'
 import { Solicitar } from './Solicitar'
 
-vi.mock('@/lib/api', () => ({ api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
+vi.mock('@/lib/api', () => ({ api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), createRequest: vi.fn(), listUsers: vi.fn(), createUser: vi.fn(), setUserActive: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
 
 const request = (id: string, item: string) =>
   ({
@@ -46,7 +47,7 @@ function pending(mock: (...args: never[]) => Promise<void>) {
 
 test('toque duplo em Cancelar envia um pedido só e não mostra erro', async () => {
   const answers = pending(api.cancelRequest)
-  show(<Solicitar profile={{ id: 'loja' } as Profile} feed={feed(request('a', 'Trena'))} />)
+  show(<Solicitar profile={{ id: 'loja' } as Profile} feed={feed(request('a', 'Trena'))} onLost={() => {}} />)
 
   act(() => button('Cancelar').click())
   act(() => button('Cancelar').click())
@@ -148,4 +149,38 @@ test('carregar a foto de novo pelo teclado não perde o foco', async () => {
   expect(document.activeElement).toBe(retry)
   await act(async () => answer('blob:foto'))
   expect(document.activeElement?.querySelector('img')?.alt).toBe('Ver foto de Trena')
+})
+
+test('pedido que falha depois de sair da tela avisa mesmo assim', async () => {
+  const answers = pending(api.createRequest)
+  const onLost = vi.fn()
+  show(<Solicitar profile={{ id: 'loja' } as Profile} feed={feed()} onLost={onLost} />)
+  document.querySelector<HTMLInputElement>('#item')!.value = 'Trena'
+  act(() => button('+1').click())
+  act(() => button('Pedir reposição').click())
+  show(<p>Histórico</p>)
+  await act(async () => answers[0].fail(new Error('Sem conexão.')))
+  expect(onLost).toHaveBeenCalledWith('O pedido de Trena não foi enviado. Sem conexão.')
+})
+
+test('aparelhos: a lista se atualiza mesmo com erro, e a falha dela não esconde o resultado', async () => {
+  const device = { id: 'b', name: 'Balcão 2', username: 'balcao-2', role: 'vendedor', active: true } as Profile
+  vi.mocked(api.listUsers).mockRejectedValueOnce(new Error('Lista falhou'))
+  await act(async () => root.render(<Admin profile={{ id: 'adm' } as Profile} />))
+  expect(document.body.textContent).toContain('Lista falhou')
+  vi.mocked(api.listUsers).mockResolvedValueOnce([device])
+  await act(async () => button('Tentar de novo').click())
+  expect(document.body.textContent).not.toContain('Lista falhou')
+
+  // Gravou, mas a lista não recarregou: continua dizendo que deu certo.
+  vi.mocked(api.listUsers).mockRejectedValueOnce(new Error('Lista falhou'))
+  await act(async () => button('Desativar').click())
+  expect(document.querySelector('[role=status]')?.textContent).toBe('Balcão 2 foi desativado.')
+
+  // A resposta se perdeu depois de gravar: a lista mostra como ficou.
+  vi.mocked(api.setUserActive).mockRejectedValueOnce(new Error('Sem conexão'))
+  vi.mocked(api.listUsers).mockResolvedValueOnce([{ ...device, active: false }])
+  await act(async () => button('Desativar').click())
+  expect(document.querySelector('[role=status]')?.textContent).toBe('Sem conexão')
+  expect(button('Reativar')).toBeDefined()
 })

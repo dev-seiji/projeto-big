@@ -5,7 +5,7 @@ const OTHER = '00000000-0000-4000-8000-000000000002'
 
 const auth = {
   getUser: vi.fn(),
-  admin: { createUser: vi.fn(), deleteUser: vi.fn(), updateUserById: vi.fn() },
+  admin: { generateLink: vi.fn(), createUser: vi.fn(), deleteUser: vi.fn(), updateUserById: vi.fn() },
 }
 const insert = vi.fn()
 const update = vi.fn()
@@ -96,6 +96,15 @@ it.each([{ name: ' ' }, { username: '!!' }, { password: '1234567' }, { role: 'do
 it('avisa quando o usuário já existe', async () => {
   auth.admin.createUser.mockResolvedValue({ data: { user: null }, error: { code: 'email_exists', message: 'x' } })
   expect((await call(user))[0]).toBe(409)
+  expect(auth.admin.deleteUser).not.toHaveBeenCalled()
+})
+
+it('sem conseguir conferir o perfil, não apaga a conta existente', async () => {
+  auth.admin.createUser.mockResolvedValue({ data: { user: null }, error: { code: 'email_exists', message: 'x' } })
+  caller.mockResolvedValueOnce({ data: { role: 'admin', active: true }, error: null })
+  caller.mockResolvedValueOnce({ data: null, error: { message: 'rede' } })
+  expect((await call(user))[0]).toBe(409)
+  expect(auth.admin.deleteUser).not.toHaveBeenCalled()
 })
 
 it('apaga do Auth se o perfil falhar, sem vazar o erro', async () => {

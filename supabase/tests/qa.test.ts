@@ -169,6 +169,26 @@ describe('cadastro de aparelhos', () => {
     await expect(devices.admin.api.createUser({ ...user, username: `qa-y-${run}`, password: '1234567' })).rejects.toThrow('8')
   })
 
+  it('conta que ficou sem perfil, por queda no meio do cadastro, não prende o nome', async () => {
+    const user = { name: `QA preso ${run}`, username: `qa-preso-${run}`, password: crypto.randomUUID(), role: 'vendedor' as const }
+    const { error } = await client(server.secretKey).auth.admin.createUser({
+      email: toEmail(user.username), password: crypto.randomUUID(), email_confirm: true,
+    })
+    expect(error).toBeNull()
+    await devices.admin.api.createUser(user)
+    const { api, profile } = await signIn(user.username, user.password)
+    await expect(devices.admin.api.createUser(user)).rejects.toThrow('Já existe')
+    expect(await api.currentProfile()).toMatchObject({ id: profile.id })
+    await devices.admin.api.setUserActive(profile.id, false)
+  })
+
+  // Só na nuvem: o Supabase local de teste não tem troca de senha.
+  it.runIf(cloud)('quem pega um aparelho logado não troca a senha sem saber a atual', async () => {
+    const { raw, username, password } = devices.loja2
+    expect((await raw.auth.updateUser({ password: crypto.randomUUID() })).error).not.toBeNull()
+    await expect(newApi().signIn(username, password)).resolves.toMatchObject({ username })
+  })
+
   it('ninguém muda o próprio perfil direto no banco', async () => {
     for (const device of [devices.loja1, devices.estoque, devices.admin]) {
       const { error } = await device.raw.from('profiles').update({ role: 'admin' }).eq('id', device.profile.id)

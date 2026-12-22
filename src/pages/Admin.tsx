@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -14,8 +14,22 @@ export function Admin({ profile }: { profile: Profile }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
 
-  const load = () => api.listUsers().then(setUsers, (e: Error) => setMessage({ error: true, text: e.message }))
+  const [listError, setListError] = useState('')
+  const status = useRef<HTMLParagraphElement>(null)
+
+  async function load() {
+    try {
+      setUsers(await api.listUsers())
+      setListError('')
+    } catch (e) {
+      setListError((e as Error).message)
+    }
+  }
   useEffect(() => void load(), [])
+  // Com muitos aparelhos, quem toca no fim da lista não veria a resposta lá em cima.
+  useEffect(() => {
+    if (message) status.current?.scrollIntoView({ block: 'nearest' })
+  }, [message])
 
   async function run(action: () => Promise<void>, done: string) {
     setBusy(true)
@@ -27,6 +41,8 @@ export function Admin({ profile }: { profile: Profile }) {
       return true
     } catch (e) {
       setMessage({ error: true, text: (e as Error).message })
+      // A ação pode ter sido gravada e só a resposta se perdido.
+      void load()
       return false
     } finally {
       setBusy(false)
@@ -81,7 +97,13 @@ export function Admin({ profile }: { profile: Profile }) {
 
       <section aria-labelledby="aparelhos">
         <h2 id="aparelhos" className="mb-3 text-2xl font-bold">Aparelhos</h2>
-        <p role="status" className={`mb-3 font-semibold empty:hidden ${message?.error ? 'text-destructive' : 'text-done'}`}>{message?.text}</p>
+        <p ref={status} role="status" className={`mb-3 font-semibold empty:hidden ${message?.error ? 'text-destructive' : 'text-done'}`}>{message?.text}</p>
+        {listError && (
+          <div role="alert" className="mb-3">
+            <p className="font-semibold text-destructive">{listError}</p>
+            <Button variant="outline" size="sm" className="mt-2" onClick={load}>Tentar de novo</Button>
+          </div>
+        )}
         <ul className="divide-y bg-card">
           {users?.map((user) => (
             <li key={user.id} className="flex items-center gap-3 p-3">

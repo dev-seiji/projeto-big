@@ -11,13 +11,13 @@ import { playAlert } from '@/lib/sound'
 import type { Profile, ReplenishmentRequest } from '@/lib/types'
 import type { RequestFeed } from '@/lib/useRequests'
 
-export function Solicitar({ profile, feed }: { profile: Profile; feed: RequestFeed }) {
+export function Solicitar({ profile, feed, onLost }: { profile: Profile; feed: RequestFeed; onLost: (message: string) => void }) {
   const { requests, live, error, reload } = feed
 
   return (
     <main className="mx-auto grid w-full max-w-5xl flex-1 content-start gap-6 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-10 md:py-8">
       <h1 className="sr-only">Pedir reposição</h1>
-      <RequestForm suggestions={recentItems(requests ?? [])} onSent={reload} />
+      <RequestForm suggestions={recentItems(requests ?? [])} onSent={reload} onLost={onLost} />
       <section aria-labelledby="pedidos">
         <div className="mb-3 flex items-baseline justify-between gap-4">
           <h2 id="pedidos" className="text-2xl font-bold">Pedidos recentes</h2>
@@ -75,7 +75,17 @@ export function OutOfStockAlert({ requests, profileId }: { requests: Replenishme
   )
 }
 
-function RequestForm({ suggestions, onSent }: { suggestions: string[]; onSent: () => void }) {
+function RequestForm({ suggestions, onSent, onLost }: {
+  suggestions: string[]
+  onSent: () => void
+  /** O envio falhou depois que a pessoa saiu desta tela. */
+  onLost: (message: string) => void
+}) {
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => void (mounted.current = false)
+  }, [])
   const [quantity, setQuantity] = useState('')
   const [label, setLabel] = useState(false)
   const [urgent, setUrgent] = useState(false)
@@ -146,6 +156,7 @@ function RequestForm({ suggestions, onSent }: { suggestions: string[]; onSent: (
       onSent()
     } catch (e) {
       setMessage({ error: true, text: (e as Error).message })
+      if (!mounted.current) onLost(`O pedido de ${item} não foi enviado. ${(e as Error).message}`)
     }
     setBusy(null)
   }

@@ -18,6 +18,16 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, secretKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 })
 
+/** Uma queda no meio do cadastro deixa a conta no Auth sem perfil: o nome fica preso e o aparelho não aparece. */
+async function removeOrphan(username: string) {
+  const { data: profile, error } = await admin.from('profiles').select('id').eq('username', username).maybeSingle()
+  if (error || profile) return false
+  // É o jeito de achar a conta pelo e-mail; não envia mensagem.
+  const { data, error: linkError } = await admin.auth.admin.generateLink({ type: 'magiclink', email: toEmail(username) })
+  if (linkError) return false
+  return !(await admin.auth.admin.deleteUser(data.user.id)).error
+}
+
 async function createUser(body: Record<string, unknown>) {
   const { password, role } = body
   const name = typeof body.name === 'string' ? body.name.trim() : ''
@@ -31,19 +41,18 @@ async function createUser(body: Record<string, unknown>) {
   }
   if (role !== 'vendedor' && role !== 'estoquista' && role !== 'admin') return fail(400, 'Perfil inválido.')
 
-  const { data, error } = await admin.auth.admin.createUser({
-    email: toEmail(username),
-    password,
-    email_confirm: true,
-  })
+  const createAuth = () => admin.auth.admin.createUser({ email: toEmail(username), password, email_confirm: true })
+  let { data, error } = await createAuth()
+  if (error?.code === 'email_exists' && (await removeOrphan(username))) ({ data, error } = await createAuth())
   if (error?.code === 'email_exists') return fail(409, 'Já existe um aparelho com esse usuário.')
   if (error?.code === 'weak_password') return fail(400, 'Senha fraca. Escolha outra.')
   if (error) return internalError('criar no Auth', error)
 
-  const { error: profileError } = await admin.from('profiles').insert({ id: data.user.id, name, username, role })
+  const { id } = data.user!
+  const { error: profileError } = await admin.from('profiles').insert({ id, name, username, role })
   if (profileError) {
-    const { error: undoError } = await admin.auth.admin.deleteUser(data.user.id)
-    if (undoError) console.error('desfazer no Auth', data.user.id, undoError.message)
+    const { error: undoError } = await admin.auth.admin.deleteUser(id)
+    if (undoError) console.error('desfazer no Auth', id, undoError.message)
     return internalError('gravar perfil', profileError)
   }
   return reply(200, { ok: true })

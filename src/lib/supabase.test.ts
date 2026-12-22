@@ -91,6 +91,16 @@ test('cancelar num aparelho desativado também sai para o login', async () => {
   expect(store.has('sb-x-auth-token')).toBe(false)
 })
 
+test('ver passos ou cadastrar num aparelho desativado também sai para o login', async () => {
+  const client = api((url) => (url.includes('/functions/') ? json(403, { error: 'Só o administrador pode fazer isso.' }) : json(200, [])))
+  saveSession(3600)
+  await client.listLogs('p1')
+  expect(store.has('sb-x-auth-token')).toBe(false)
+  saveSession(3600)
+  await expect(client.setUserActive('u2', false)).rejects.toThrow('Só o administrador')
+  expect(store.has('sb-x-auth-token')).toBe(false)
+})
+
 test('foto sem internet culpa a internet, não a foto', async () => {
   saveSession(3600)
   const client = api(() => {
