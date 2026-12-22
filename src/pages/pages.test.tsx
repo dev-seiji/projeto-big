@@ -137,3 +137,15 @@ test('foto que falhou pode ser carregada de novo', async () => {
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Carregar de novo a foto de Trena"]')!.click())
   expect(document.querySelector('img')).toBeNull()
 })
+
+test('carregar a foto de novo pelo teclado não perde o foco', async () => {
+  let answer!: (url: string) => void
+  vi.mocked(api.photoSrc).mockRejectedValueOnce(new Error('Sem conexão')).mockReturnValueOnce(new Promise((ok) => (answer = ok)))
+  await act(async () => root.render(<Photo path="a.jpg" item="Trena" />))
+  const retry = document.querySelector<HTMLButtonElement>('[aria-label="Carregar de novo a foto de Trena"]')!
+  retry.focus()
+  await act(async () => retry.click())
+  expect(document.activeElement).toBe(retry)
+  await act(async () => answer('blob:foto'))
+  expect(document.activeElement?.querySelector('img')?.alt).toBe('Ver foto de Trena')
+})

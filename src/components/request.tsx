@@ -38,23 +38,27 @@ export function Photo({ path, item }: { path: string; item: string }) {
     }
   }, [path, failed])
 
-  if (failed)
-    return (
-      <button type="button" onClick={() => setFailed(false)} aria-label={`Carregar de novo a foto de ${item}`}
-        className="grid size-16 shrink-0 place-items-center bg-muted focus-visible:outline-3">
-        <ImageOff aria-hidden />
-      </button>
-    )
-  if (!src) return <span className="size-16 shrink-0 bg-muted" />
+  // Um botão só para os três estados: trocar de elemento tiraria o foco de quem usa teclado ou leitor de tela.
   return (
     <>
-      <button type="button" onClick={() => dialog.current?.showModal()} className="shrink-0 self-start focus-visible:outline-3">
-        <img src={src} alt={`Ver foto de ${item}`} onError={() => { setSrc(''); setFailed(true) }} className="size-16 object-cover" />
+      <button
+        type="button"
+        onClick={() => (src ? dialog.current?.showModal() : setFailed(false))}
+        aria-label={src ? undefined : failed ? `Carregar de novo a foto de ${item}` : `Carregando a foto de ${item}`}
+        className="grid size-16 shrink-0 place-items-center self-start bg-muted focus-visible:outline-3"
+      >
+        {src ? (
+          <img src={src} alt={`Ver foto de ${item}`} onError={() => { setSrc(''); setFailed(true) }} className="size-16 object-cover" />
+        ) : (
+          failed && <ImageOff aria-hidden />
+        )}
       </button>
-      <dialog ref={dialog} aria-label={`Foto de ${item}`} className="m-auto max-w-[95vw] bg-card p-3 backdrop:bg-black/70">
-        <img src={src} alt={item} className="max-h-[75dvh] object-contain" />
-        <Button variant="outline" className="mt-3 w-full" onClick={() => dialog.current?.close()}>Fechar</Button>
-      </dialog>
+      {src && (
+        <dialog ref={dialog} aria-label={`Foto de ${item}`} className="m-auto max-w-[95vw] bg-card p-3 backdrop:bg-black/70">
+          <img src={src} alt={item} className="max-h-[75dvh] object-contain" />
+          <Button variant="outline" className="mt-3 w-full" onClick={() => dialog.current?.close()}>Fechar</Button>
+        </dialog>
+      )}
     </>
   )
 }
