@@ -72,3 +72,17 @@ WhatsApp*
 *.backup
 .lgpd/
 .claude/settings.local.json
+*whatsapp*
+*WhatsApp*
+.dev.vars.*
+*.md
+!README.md
+*.png
+!public/icons/*.png
+*.sql
+!supabase/**/*.sql
+*.sqlite3
+*.gz
+*.tgz
+*.eml
+*.msg
