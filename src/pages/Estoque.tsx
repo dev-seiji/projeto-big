@@ -36,18 +36,22 @@ export function Estoque({ feed, soundOn, onSoundChange }: {
     onSoundChange(!soundOn)
   }
 
+  /** Devolve a mensagem de erro, ou vazio se deu certo. */
   async function update(request: ReplenishmentRequest, status: Status, note: string | null = null) {
+    let failure = ''
     setBusyIds((ids) => [...ids, request.id])
     setMessage('')
     try {
       await api.updateStatus(request, status, note)
+      // Só a janela deste pedido: outra pode ter sido aberta enquanto a resposta não vinha.
+      setOutOfStock((open) => (open?.id === request.id ? null : open))
     } catch (e) {
-      setMessage((e as Error).message)
+      failure = (e as Error).message
+      setMessage(failure)
     }
-    // Só a janela deste pedido: outra pode ter sido aberta enquanto a resposta não vinha.
-    setOutOfStock((open) => (open?.id === request.id ? null : open))
     await reload()
     setBusyIds((ids) => ids.filter((id) => id !== request.id))
+    return failure
   }
 
   const actions = (request: ReplenishmentRequest) => (
@@ -153,17 +157,19 @@ function OutOfStockDialog({ request, busy, onClose, onConfirm }: {
   request: ReplenishmentRequest
   busy: boolean
   onClose: () => void
-  onConfirm: (note: string | null) => void
+  onConfirm: (note: string | null) => Promise<string>
 }) {
+  const [error, setError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     // Em desenvolvimento o efeito roda duas vezes, e navegador antigo dá erro ao abrir o que já está aberto.
     if (!dialog.current?.open) dialog.current?.showModal()
   }, [])
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    onConfirm(String(new FormData(event.currentTarget).get('note')).trim() || null)
+    setError('')
+    setError(await onConfirm(String(new FormData(event.currentTarget).get('note')).trim() || null))
   }
 
   return (
@@ -175,6 +181,7 @@ function OutOfStockDialog({ request, busy, onClose, onConfirm }: {
           <Label htmlFor="note">Observação (opcional)</Label>
           <Input id="note" name="note" maxLength={500} autoComplete="off" placeholder="Ex.: chega na sexta" />
         </div>
+        {error && <p role="alert" className="font-semibold text-destructive">{error}</p>}
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy} className="flex-1 bg-destructive hover:bg-destructive/85">Avisar que acabou</Button>
           <Button type="button" variant="outline" onClick={() => dialog.current?.close()}>Voltar</Button>

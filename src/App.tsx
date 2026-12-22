@@ -3,6 +3,7 @@ import { Navigate, NavLink, Route, Routes } from 'react-router'
 import { Button } from './components/ui/button'
 import { api, isDemo } from './lib/api'
 import { ownOutOfStock } from './lib/requests'
+import { unlockSound } from './lib/sound'
 import type { Profile, Role } from './lib/types'
 import { useNewRequestAlert, useRequests } from './lib/useRequests'
 import { Admin } from './pages/Admin'
@@ -69,6 +70,11 @@ function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void
   const feed = useRequests()
   const [soundOn, setSoundOn] = useState(false)
   useNewRequestAlert(profile.role === 'vendedor' ? undefined : feed.requests, soundOn)
+  // O celular pode suspender o som com a tela apagada, e às vezes só um toque o traz de volta.
+  useEffect(() => {
+    addEventListener('click', unlockSound)
+    return () => removeEventListener('click', unlockSound)
+  }, [])
   const pages = PAGES.filter((page) => page.roles.includes(profile.role))
   const screens: Record<string, ReactNode> = {
     '/estoque': <Estoque feed={feed} soundOn={soundOn} onSoundChange={setSoundOn} />,

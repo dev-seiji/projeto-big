@@ -360,6 +360,16 @@ describe('tempo real', () => {
     expect(Math.max(...times.pedido, ...times.falta)).toBeLessThan(MAX_REALTIME_MS)
   }, 90_000)
 
+  it('sair e assinar de novo na mesma hora continua recebendo', async () => {
+    const { api } = devices.estoque
+    const first = await listen(api)
+    first.stop()
+    const second = await listen(api)
+    await create(devices.loja1)
+    await vi.waitFor(() => expect(second.onChange).toHaveBeenCalled(), { timeout: 10_000 })
+    second.stop()
+  }, 40_000)
+
   it('sem login não recebe nenhum dado', async () => {
     const received = vi.fn()
     const joined = vi.fn()

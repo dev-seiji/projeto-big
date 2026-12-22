@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createSupabaseApi } from './supabase'
-import type { NewRequest } from './types'
+import type { NewRequest, ReplenishmentRequest } from './types'
 
 /** O cliente Supabase real, com armazenamento e rede simulados. */
 const store = new Map<string, string>()
@@ -124,4 +124,36 @@ test('falta em aberto não entra no limite dos finalizados', async () => {
   await client.listRequests()
   const withMissing = asked.filter((q) => q.get('status')?.includes('sem_estoque'))
   expect(withMissing.map((q) => q.get('limit'))).toEqual([null])
+})
+
+test('repetir uma ação já gravada, cuja resposta se perdeu, conta como sucesso', async () => {
+  saveSession(3600)
+  let saved = { status: 'cancelada', assigned_to: null as string | null, stock_notes: null as string | null }
+  const client = api((_, init) => json(200, init.method === 'PATCH' ? [] : [saved]))
+  await expect(client.cancelRequest('a')).resolves.toBeUndefined()
+
+  const order = { id: 'a', status: 'pendente' } as ReplenishmentRequest
+  saved = { status: 'em_separacao', assigned_to: 'u1', stock_notes: null }
+  await expect(client.updateStatus(order, 'em_separacao', null)).resolves.toBeUndefined()
+  await expect(client.updateStatus(order, 'entregue', null)).rejects.toThrow('Outro aparelho')
+  saved = { status: 'em_separacao', assigned_to: 'u2', stock_notes: null }
+  await expect(client.updateStatus(order, 'em_separacao', null)).rejects.toThrow('Outro aparelho')
+
+  saved = { status: 'sem_estoque', assigned_to: 'u1', stock_notes: 'Chega sexta' }
+  await expect(client.updateStatus(order, 'sem_estoque', 'Chega sexta')).resolves.toBeUndefined()
+  // A observação trocada não foi gravada: dizer que deu certo esconderia a perda.
+  await expect(client.updateStatus(order, 'sem_estoque', 'Chega segunda')).rejects.toThrow('Outro aparelho')
+})
+
+test('queda da internet ao conferir uma ação não culpa outro aparelho', async () => {
+  vi.useFakeTimers()
+  saveSession(3600)
+  const client = api((_, init) => {
+    if (init.method === 'PATCH') return json(200, [])
+    throw new TypeError('Failed to fetch')
+  })
+  // A biblioteca repete a leitura por alguns segundos antes de desistir.
+  const result = expect(client.cancelRequest('a')).rejects.toThrow('Sem conexão')
+  await vi.advanceTimersByTimeAsync(60_000)
+  await result
 })

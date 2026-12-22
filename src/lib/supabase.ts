@@ -1,6 +1,6 @@
 import { createClient, FunctionsHttpError, isAuthRetryableFetchError } from '@supabase/supabase-js'
 import { dayRange } from './requests'
-import type { Api, HistoryFilter, Profile, ReplenishmentRequest, RequestLog } from './types'
+import type { Api, HistoryFilter, Profile, ReplenishmentRequest, RequestLog, Status } from './types'
 import { toEmail, toUsername } from './username'
 
 const OFFLINE = 'Sem conexão com o sistema. Confira a internet e tente de novo.'
@@ -40,6 +40,15 @@ export function createSupabaseApi(url: string, key: string): Api {
     // Se a conferência falhar por rede, vale o resultado de quem chamou.
     const profile = await ownProfile(data.session.user.id).catch(() => undefined)
     if (profile === null) await db.auth.signOut({ scope: 'local' })
+  }
+
+  /** O banco pode ter gravado e só a resposta se perdido: repetir a ação não pode culpar outro aparelho. */
+  async function savedBefore(id: string, status: Status, stockNotes: string | null = null) {
+    const { data, error } = await db.from('replenishment_requests').select('status, assigned_to, stock_notes').eq('id', id).maybeSingle()
+    if (error) throw explain(error)
+    if (data?.status !== status) return false
+    if (status === 'cancelada') return true
+    return data.stock_notes === stockNotes && data.assigned_to === (await db.auth.getSession()).data.session?.user.id
   }
 
   function history(filter: HistoryFilter) {
@@ -153,6 +162,7 @@ export function createSupabaseApi(url: string, key: string): Api {
       // A regra do banco recusa o cancelamento depois que o estoque começa a separar.
       if (error && error.code !== INVALID_STATUS) throw explain(error)
       if (error || data.length === 0) {
+        if (await savedBefore(id, 'cancelada')) return
         await leaveIfDeactivated()
         throw new Error('Não deu para cancelar: o estoque já pegou este pedido.')
       }
@@ -169,6 +179,7 @@ export function createSupabaseApi(url: string, key: string): Api {
         .select('id')
       if (error && error.code !== INVALID_STATUS) throw explain(error)
       if (error || data.length === 0) {
+        if (await savedBefore(request.id, status, stockNotes)) return
         await leaveIfDeactivated()
         throw new Error('Outro aparelho já mudou este pedido. Confira como ele está agora.')
       }

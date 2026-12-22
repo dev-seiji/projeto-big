@@ -49,7 +49,7 @@ npx supabase login
 node supabase/qa-nuvem.mjs
 ```
 
-O script mostra e confirma cada mudança, aplica o banco, desliga o cadastro público, publica a função e repete o `qa.test.ts`. Nenhuma chave é gravada nem exibida.
+O script para se houver no projeto alguma conta que não seja do teste. Depois aplica o banco e desliga o cadastro público (perguntando antes), publica a função e repete o `qa.test.ts`. No fim, passando ou não, apaga as contas, os pedidos e as fotos que criou (o banco, de novo, só depois de perguntar). Nenhuma chave é gravada nem exibida.
 
 ## Ligar a um projeto Supabase
 
@@ -76,3 +76,6 @@ Este repositório guarda só código genérico e dados fictícios.
 - Qualquer aparelho ativo consegue ler nome, usuário e perfil dos outros aparelhos.
 - Mudar só a observação do estoque direto pela API, sem mudar o status, não gera registro no histórico.
 - A tela carrega no máximo 1.000 pedidos em aberto, contando os que estão em falta. Acima disso os mais antigos só aparecem no histórico.
+- No Chrome do Android não há notificação do sistema, porque ela exige um service worker, que este app não tem. Lá valem o som e o aviso na tela.
+- Depois de abrir ou recarregar a página, o som só toca após o primeiro toque na tela. É regra dos navegadores.
+- Um app que fica aberto continua na versão antiga até ser recarregado.

@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
 import { compressPhoto } from '@/lib/photo'
 import { newId, outOfStockKey, recentItems, requestsOnScreen, STATUS_LABEL } from '@/lib/requests'
-import { playAlert, unlockSound } from '@/lib/sound'
+import { playAlert } from '@/lib/sound'
 import type { Profile, ReplenishmentRequest } from '@/lib/types'
 import type { RequestFeed } from '@/lib/useRequests'
 
@@ -46,11 +46,6 @@ export function OutOfStockAlert({ requests, profileId }: { requests: Replenishme
     if (known.current && current.some((key) => !known.current!.has(key))) void playAlert()
     known.current = new Set(current)
   }, [keys])
-
-  useEffect(() => {
-    addEventListener('click', unlockSound)
-    return () => removeEventListener('click', unlockSound)
-  }, [])
 
   function dismiss() {
     const all = requests.map(outOfStockKey)
@@ -217,7 +212,8 @@ function RequestForm({ suggestions, onSent }: { suggestions: string[]; onSent: (
             <div className="grid gap-2">
               <Label htmlFor="current">Quantos ainda tem na loja?</Label>
               <div className="grid grid-cols-[1.4fr_1fr_1fr_1fr] gap-2">
-                <Input id="current" type="number" inputMode="numeric" min={0} max={99999} step={1}
+                {/* Fechado, o navegador barra o envio sem conseguir mostrar o motivo. */}
+                <Input id="current" onInvalid={(e) => (e.currentTarget.closest('details')!.open = true)} type="number" inputMode="numeric" min={0} max={99999} step={1}
                   value={currentQuantity} onChange={(e) => setCurrentQuantity(e.target.value)} />
                 {['0', '1', '2'].map((n) => (
                   <Button key={n} type="button" variant="outline" onClick={() => setCurrentQuantity(n)}>{n}</Button>

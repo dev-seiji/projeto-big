@@ -4,10 +4,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api } from '@/lib/api'
 import type { Profile, ReplenishmentRequest } from '@/lib/types'
+import { useRequests } from '@/lib/useRequests'
+import { Photo } from '@/components/request'
 import { Estoque } from './Estoque'
 import { Solicitar } from './Solicitar'
 
-vi.mock('@/lib/api', () => ({ api: { cancelRequest: vi.fn(), updateStatus: vi.fn() } }))
+vi.mock('@/lib/api', () => ({ api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
 
 const request = (id: string, item: string) =>
   ({
@@ -84,4 +86,54 @@ test('terminar um pedido não fecha a janela "Acabou" aberta para outro', async 
   act(() => button('Avisar que acabou').click())
   await act(async () => answers[1].ok())
   expect(document.querySelector('dialog')).toBeNull()
+})
+
+test('a lista usa cada resposta que chega, mas nunca volta para uma mais velha', async () => {
+  const answers: { ok: (list: ReplenishmentRequest[]) => void; fail: (e: Error) => void }[] = []
+  vi.mocked(api.subscribe).mockReturnValue(() => {})
+  vi.mocked(api.listRequests).mockImplementation(() => new Promise((ok, fail) => void answers.push({ ok, fail })))
+  let current!: ReturnType<typeof useRequests>
+  function Probe() {
+    current = useRequests()
+    return null
+  }
+  const shown = () => current.requests?.map((r) => r.id)
+  show(<Probe />)
+  act(() => void current.reload())
+  act(() => void current.reload())
+  act(() => void current.reload())
+
+  // Outra busca já começou, e mesmo assim esta resposta precisa aparecer.
+  await act(async () => answers[1].ok([request('b', 'Luva')]))
+  expect(shown()).toEqual(['b'])
+  await act(async () => answers[0].ok([request('a', 'Trena')]))
+  expect(shown()).toEqual(['b'])
+  // A busca mais nova falhou: o aviso fica, mesmo que uma anterior ainda chegue.
+  await act(async () => answers[3].fail(new Error('Sem conexão')))
+  await act(async () => answers[2].ok([request('c', 'Fita')]))
+  expect([shown(), current.error]).toEqual([['c'], 'Sem conexão'])
+})
+
+test('falha ao avisar "Acabou" mantém a janela e a observação', async () => {
+  const answers = pending(api.updateStatus)
+  show(<Estoque feed={feed(request('a', 'Trena'))} soundOn={false} onSoundChange={() => {}} />)
+  act(() => button('Acabou', row('Trena')).click())
+  document.querySelector<HTMLInputElement>('#note')!.value = 'Chega sexta'
+  act(() => button('Avisar que acabou').click())
+  await act(async () => answers[0].fail(new Error('Sem conexão')))
+  expect(document.querySelector('dialog [role=alert]')?.textContent).toBe('Sem conexão')
+  expect(document.querySelector<HTMLInputElement>('#note')?.value).toBe('Chega sexta')
+})
+
+test('foto que falhou pode ser carregada de novo', async () => {
+  vi.mocked(api.photoSrc).mockRejectedValueOnce(new Error('Sem conexão')).mockResolvedValueOnce('blob:foto')
+  await act(async () => root.render(<Photo path="a.jpg" item="Trena" />))
+  await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Carregar de novo a foto de Trena"]')!.click())
+  expect(document.querySelector('img')?.getAttribute('src')).toBe('blob:foto')
+
+  // Endereço vencido: a nova tentativa espera o endereço novo, sem mostrar o antigo.
+  vi.mocked(api.photoSrc).mockReturnValueOnce(new Promise(() => {}))
+  await act(async () => void document.querySelector('img')!.dispatchEvent(new Event('error')))
+  await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Carregar de novo a foto de Trena"]')!.click())
+  expect(document.querySelector('img')).toBeNull()
 })

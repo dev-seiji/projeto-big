@@ -1,3 +1,4 @@
+import { ImageOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
@@ -25,22 +26,30 @@ export function Tags({ request }: { request: ReplenishmentRequest }) {
 /** Miniatura que abre a foto inteira ao tocar. */
 export function Photo({ path, item }: { path: string; item: string }) {
   const [src, setSrc] = useState('')
+  const [failed, setFailed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
+    if (failed) return
     let current = true
-    // Sem a foto o pedido continua legível, então a falha só deixa o espaço vazio.
-    api.photoSrc(path).then((url) => current && setSrc(url), () => {})
+    api.photoSrc(path).then((url) => current && setSrc(url), () => current && setFailed(true))
     return () => {
       current = false
     }
-  }, [path])
+  }, [path, failed])
 
+  if (failed)
+    return (
+      <button type="button" onClick={() => setFailed(false)} aria-label={`Carregar de novo a foto de ${item}`}
+        className="grid size-16 shrink-0 place-items-center bg-muted focus-visible:outline-3">
+        <ImageOff aria-hidden />
+      </button>
+    )
   if (!src) return <span className="size-16 shrink-0 bg-muted" />
   return (
     <>
       <button type="button" onClick={() => dialog.current?.showModal()} className="shrink-0 self-start focus-visible:outline-3">
-        <img src={src} alt={`Ver foto de ${item}`} className="size-16 object-cover" />
+        <img src={src} alt={`Ver foto de ${item}`} onError={() => { setSrc(''); setFailed(true) }} className="size-16 object-cover" />
       </button>
       <dialog ref={dialog} aria-label={`Foto de ${item}`} className="m-auto max-w-[95vw] bg-card p-3 backdrop:bg-black/70">
         <img src={src} alt={item} className="max-h-[75dvh] object-contain" />

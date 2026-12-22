@@ -311,3 +311,29 @@ describe('perfis e tempo real', () => {
     ])
   })
 })
+
+describe('limpeza do QA na nuvem', () => {
+  const clean = () => db.exec(file('../qa-limpeza.sql'))
+  const count = async (table: string) => (await root(`select id from ${table}`)).length
+
+  it('apaga só o que as contas qa- criaram', async () => {
+    await run('postgres', V2, newRequest)
+    await root(`update profiles set username = 'qa-loja1' where id = '${V1}'`)
+    await as(V1, setStatus('cancelada'))
+    await clean()
+    expect(await root('select requested_by from replenishment_requests')).toEqual([{ requested_by: V2 }])
+    expect(await count('request_logs')).toBe(1)
+    expect(await root(`select id from profiles where id = '${V1}' union all select id from auth.users where id = '${V1}'`)).toEqual([])
+    expect(await count('profiles')).toBe(4)
+  })
+
+  it('não apaga nada se um pedido real depende de uma conta qa-', async () => {
+    await run('postgres', V2, newRequest)
+    await root(`update profiles set username = 'qa-estoque' where id = '${EST}'`)
+    await as(EST, "update replenishment_requests set status = 'entregue'")
+    await db.exec('savepoint limpeza')
+    expect(await code(clean())).toBe('23503')
+    await db.exec('rollback to savepoint limpeza')
+    expect([await count('replenishment_requests'), await count('request_logs'), await count('profiles')]).toEqual([2, 4, 5])
+  })
+})

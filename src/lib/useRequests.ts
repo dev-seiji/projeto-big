@@ -11,15 +11,17 @@ export function useRequests() {
   const [live, setLive] = useState(false)
   const [error, setError] = useState('')
   const lastLoad = useRef(0)
+  const lastShown = useRef(0)
 
   async function reload() {
     const load = ++lastLoad.current
     try {
       const list = await api.listRequests()
-      // Uma resposta atrasada não pode sobrescrever a mais nova.
-      if (load !== lastLoad.current) return
+      // Só a mais velha que a da tela é descartada. Esperar sempre a última deixaria a lista parada em rede lenta.
+      if (load < lastShown.current) return
+      lastShown.current = load
       setRequests(list)
-      setError('')
+      if (load === lastLoad.current) setError('')
     } catch (e) {
       if (load === lastLoad.current) setError((e as Error).message)
     }
