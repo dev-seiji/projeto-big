@@ -21,6 +21,16 @@ npm run dev
 
 Entre como `balcao-1`, `balcao-2`, `deposito-1` ou `gerencia`, com qualquer senha. Abas diferentes funcionam como aparelhos diferentes. Para recomeçar, apague os dados do site no navegador.
 
+## Rodar com um banco de verdade, sem conta
+
+```
+npm run local
+```
+
+Sobe um Supabase de teste no próprio computador (PostgreSQL embutido, sem Docker) com as migrations e a função reais, e abre o app para o PC e para celulares do mesmo Wi-Fi. O terminal mostra o endereço, os usuários e a senha gerada para aquela execução. Tudo some ao fechar.
+
+Para testar num celular físico: entre como `balcao-1`, envie um pedido com foto da câmera e, com o app aberto no celular, aperte Enter no terminal do computador. O estoque marca "Acabou", e o celular deve mostrar o aviso vermelho e tocar o som. Repita depois de apagar e acender a tela. Teste em Android (Chrome) e iPhone (Safari).
+
 ## Testes
 
 ```
@@ -28,12 +38,23 @@ npm test
 npm run build
 ```
 
-Os testes de `supabase/tests` aplicam as migrations num PostgreSQL embutido (PGlite) e conferem as permissões de cada perfil.
+- `supabase/tests/rls.test.ts`: permissões de cada perfil, direto no banco.
+- `supabase/tests/admin-users.test.ts`: função que cadastra e desativa aparelhos.
+- `supabase/tests/qa.test.ts`: o app de ponta a ponta, com vários aparelhos, fotos e tempo real.
+
+O QA na nuvem usa um projeto só de teste, com o nome `restock-flow-teste` e na região `sa-east-1`:
+
+```
+npx supabase login
+node supabase/qa-nuvem.mjs
+```
+
+O script mostra e confirma cada mudança, aplica o banco, desliga o cadastro público, publica a função e repete o `qa.test.ts`. Nenhuma chave é gravada nem exibida.
 
 ## Ligar a um projeto Supabase
 
-1. Aplique as migrations: `npx supabase login`, `npx supabase link` e `npx supabase db push`.
-2. No painel, em Authentication, desligue o cadastro público.
+1. Aplique as migrations: `npx supabase login`, `npx supabase link` e `npx supabase db push --remote`.
+2. Desligue o cadastro público: `npx supabase config push`.
 3. Publique a função: `npx supabase functions deploy admin-users --use-api`.
 4. Crie o primeiro administrador. No painel, em Authentication, adicione o usuário `gerencia@aparelho.internal` já confirmado. Depois rode no editor SQL:
 
