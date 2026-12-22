@@ -92,5 +92,5 @@ Este repositório guarda só código genérico e dados fictícios.
 - Mudar só a observação do estoque direto pela API, sem mudar o status, não gera registro no histórico.
 - A tela carrega no máximo 1.000 pedidos em aberto, contando os que estão em falta. Acima disso os mais antigos só aparecem no histórico.
 - No Chrome do Android não há notificação do sistema, porque ela exige um service worker, que este app não tem. Lá valem o som e o aviso na tela.
-- Depois de abrir ou recarregar a página, o som só toca após o primeiro toque na tela. É regra dos navegadores.
+- Depois de abrir ou recarregar a página, o som só toca após o primeiro toque na tela. É regra dos navegadores. Enquanto isso, a tela mostra um aviso com o botão "Ativar som". O alerta que chega nesse intervalo aparece na tela, mas não toca depois.
 - Um app que fica aberto continua na versão antiga até ser recarregado.

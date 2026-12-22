@@ -3,7 +3,7 @@ import { Navigate, NavLink, Route, Routes } from 'react-router'
 import { Button } from './components/ui/button'
 import { api, isDemo } from './lib/api'
 import { ownOutOfStock } from './lib/requests'
-import { unlockSound } from './lib/sound'
+import { resumeSound, unlockSound, useSoundBlocked } from './lib/sound'
 import type { Profile, Role } from './lib/types'
 import { useNewRequestAlert, useRequests } from './lib/useRequests'
 import { Admin } from './pages/Admin'
@@ -31,9 +31,17 @@ export function App() {
   const [profile, setProfile] = useState<Profile | null>()
   const [error, setError] = useState('')
   // Vale desde o toque em Entrar. O celular pode suspender o som com a tela apagada, e às vezes só um toque o traz de volta.
+  // Na captura, para o som já estar liberado quando o botão tocado for tratado.
   useEffect(() => {
-    addEventListener('click', unlockSound)
-    return () => removeEventListener('click', unlockSound)
+    const onVisible = () => document.visibilityState === 'visible' && resumeSound()
+    addEventListener('click', unlockSound, true)
+    addEventListener('keydown', unlockSound, true)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      removeEventListener('click', unlockSound, true)
+      removeEventListener('keydown', unlockSound, true)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   function loadProfile() {
@@ -75,6 +83,7 @@ function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void
   const feed = useRequests()
   const [soundOn, setSoundOn] = useState(false)
   const [lost, setLost] = useState('')
+  const soundBlocked = useSoundBlocked()
   useNewRequestAlert(profile.role === 'vendedor' ? undefined : feed.requests, soundOn)
   const pages = PAGES.filter((page) => page.roles.includes(profile.role))
   const screens: Record<string, ReactNode> = {
@@ -109,8 +118,14 @@ function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void
           Sair
         </button>
       </header>
+      {soundBlocked && (soundOn || profile.role === 'vendedor') && (
+        <div role="status" className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-4 px-4 pt-4">
+          <p className="font-semibold text-destructive">O navegador bloqueou o som dos avisos.</p>
+          <Button variant="outline" onClick={unlockSound}>Ativar som</Button>
+        </div>
+      )}
       {profile.role !== 'estoquista' && feed.requests && (
-        <OutOfStockAlert requests={ownOutOfStock(feed.requests, profile.id)} profileId={profile.id} />
+        <OutOfStockAlert requests={ownOutOfStock(feed.requests, profile.id)} profileId={profile.id} soundOn={profile.role === 'vendedor'} />
       )}
       {lost && (
         <div role="alert" className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-4 px-4 pt-4">

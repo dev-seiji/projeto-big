@@ -33,7 +33,7 @@ export function Solicitar({ profile, feed, onLost }: { profile: Profile; feed: R
 }
 
 /** Fica na moldura do app: a loja precisa saber da falta em qualquer tela. */
-export function OutOfStockAlert({ requests, profileId }: { requests: ReplenishmentRequest[]; profileId: string }) {
+export function OutOfStockAlert({ requests, profileId, soundOn }: { requests: ReplenishmentRequest[]; profileId: string; soundOn: boolean }) {
   const storageKey = `avisos-vistos:${profileId}`
   const [seen, setSeen] = useState<string[]>(() => JSON.parse(localStorage.getItem(storageKey) ?? '[]'))
   const known = useRef<Set<string>>(null)
@@ -43,9 +43,10 @@ export function OutOfStockAlert({ requests, profileId }: { requests: Replenishme
   useEffect(() => {
     const current = keys ? keys.split(',') : []
     // Na abertura da tela o aviso aparece, mas só toca para falta que chega depois.
-    if (known.current && current.some((key) => !known.current!.has(key))) void playAlert()
-    known.current = new Set(current)
-  }, [keys])
+    if (soundOn && known.current && current.some((key) => !known.current!.has(key))) void playAlert()
+    // Soma, não troca: resposta atrasada pode omitir uma falta, e ela voltaria como nova.
+    known.current = new Set([...(known.current ?? []), ...current])
+  }, [keys, soundOn])
 
   function dismiss() {
     const all = requests.map(outOfStockKey)

@@ -7,7 +7,7 @@ import type { Profile, ReplenishmentRequest } from '@/lib/types'
 import { useRequests } from '@/lib/useRequests'
 import { Photo } from '@/components/request'
 import { compressPhoto } from '@/lib/photo'
-import { unlockSound } from '@/lib/sound'
+import { playAlert, resumeSound, unlockSound, useSoundBlocked } from '@/lib/sound'
 import { MemoryRouter } from 'react-router'
 import { App } from '../App'
 import { Admin } from './Admin'
@@ -17,7 +17,7 @@ import { Solicitar } from './Solicitar'
 
 vi.mock('@/lib/api', () => ({ isDemo: false, api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), createRequest: vi.fn(), listUsers: vi.fn(), listHistory: vi.fn(), createUser: vi.fn(), currentProfile: vi.fn(), onSessionChange: vi.fn(() => () => {}), setUserActive: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
 vi.mock('@/lib/photo', () => ({ compressPhoto: vi.fn() }))
-vi.mock('@/lib/sound', () => ({ playAlert: vi.fn(), unlockSound: vi.fn() }))
+vi.mock('@/lib/sound', () => ({ playAlert: vi.fn(), resumeSound: vi.fn(), unlockSound: vi.fn(), useSoundBlocked: vi.fn() }))
 
 const request = (id: string, item: string) =>
   ({
@@ -237,4 +237,97 @@ test('enquanto a foto nova é preparada, não dá para remover a antiga e vê-la
   expect(button('Remover foto').disabled).toBe(false)
   await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
   expect(button('Remover foto').disabled).toBe(true)
+})
+
+/** Abre o app na conta dada. A função devolvida troca a lista, como o tempo real faz, e diz quantas vezes tocou. */
+async function openApp(role: Profile['role']) {
+  let changed = () => {}
+  vi.mocked(api.onSessionChange).mockReturnValue(() => {})
+  vi.mocked(api.subscribe).mockImplementation((onChange) => ((changed = onChange), () => {}))
+  vi.mocked(api.currentProfile).mockResolvedValue({ id: role === 'vendedor' ? 'loja' : 'outro', name: 'QA', role } as Profile)
+  vi.mocked(api.listRequests).mockResolvedValue([])
+  await act(async () => root.render(<MemoryRouter><App /></MemoryRouter>))
+  return async (...list: ReplenishmentRequest[]) => {
+    vi.mocked(playAlert).mockClear()
+    vi.mocked(api.listRequests).mockResolvedValue(list)
+    await act(async () => changed())
+    return vi.mocked(playAlert).mock.calls.length
+  }
+}
+
+test.each([
+  ['admin', { enviar: 1, separar: 0, acabou: 0, cancelar: 0, entregue: 0 }],
+  ['estoquista', { enviar: 1, separar: 0, acabou: 0, cancelar: 0, entregue: 0 }],
+  ['vendedor', { enviar: 0, separar: 0, acabou: 1, cancelar: 0, entregue: 0 }],
+] as const)('som na conta %s: cada ação toca só quando deve', async (role, expected) => {
+  const update = await openApp(role)
+  if (role !== 'vendedor') {
+    act(() => button('Ativar alertas sonoros').click())
+    expect(playAlert).toHaveBeenCalledTimes(1)
+  }
+  const at = (id: string, status: ReplenishmentRequest['status'], minute: number) =>
+    ({ ...request(id, id), status, updated_at: `2026-01-05T12:0${minute}:00Z` })
+  const old = at('antigo', 'pendente', 0)
+  await update(old)
+
+  expect({
+    enviar: await update(at('a', 'pendente', 1), old),
+    separar: await update(at('a', 'em_separacao', 2), old),
+    acabou: await update(at('a', 'sem_estoque', 3), old),
+    cancelar: await update(at('a', 'cancelada', 4), old),
+    entregue: await update(at('a', 'cancelada', 4), at('antigo', 'entregue', 5)),
+  }).toEqual(expected)
+  // Cancelar um pendente, com outros ainda na fila, e a lista repetida também ficam em silêncio.
+  await update(at('b', 'pendente', 6), at('c', 'pendente', 6))
+  expect(await update(at('b', 'cancelada', 7), at('c', 'pendente', 6))).toBe(0)
+  expect(await update(at('b', 'cancelada', 7), at('c', 'pendente', 6))).toBe(0)
+  // Quem não é da loja só vê a faixa do Acabou, mesmo em pedido próprio.
+  if (role !== 'vendedor') expect(await update({ ...at('c', 'sem_estoque', 8), requested_by: 'outro' })).toBe(0)
+  expect(document.body.textContent.includes('Acabou no estoque')).toBe(role === 'admin')
+})
+
+test('pedido ou falta antiga que some da lista por um instante e volta não toca de novo', async () => {
+  const old = request('antigo', 'antigo')
+  const updateAdmin = await openApp('admin')
+  act(() => button('Ativar alertas sonoros').click())
+  await updateAdmin(old)
+  await updateAdmin()
+  expect(await updateAdmin(old)).toBe(0)
+
+  act(() => root.unmount())
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+  const missing = { ...old, status: 'sem_estoque' as const }
+  const updateShop = await openApp('vendedor')
+  expect(await updateShop(missing)).toBe(1)
+  await updateShop()
+  expect(await updateShop(missing)).toBe(0)
+  // Chegou mercadoria e acabou de novo: é outra falta.
+  expect(await updateShop({ ...missing, updated_at: '2026-01-05T13:00:00Z' })).toBe(1)
+})
+
+test('o som volta ao mostrar a página, não ao esconder; e o teclado também o libera', async () => {
+  await openApp('vendedor')
+  const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(resumeSound).not.toHaveBeenCalled()
+  visible.mockReturnValue('visible')
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(resumeSound).toHaveBeenCalledTimes(1)
+  visible.mockRestore()
+  expect(unlockSound).not.toHaveBeenCalled()
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+  expect(unlockSound).toHaveBeenCalledTimes(1)
+})
+
+test('som bloqueado na loja mostra aviso com botão; liberado, o aviso some', async () => {
+  vi.mocked(useSoundBlocked).mockReturnValue(true)
+  await openApp('vendedor')
+  expect(document.body.textContent).toContain('O navegador bloqueou o som dos avisos.')
+  act(() => button('Ativar som').click())
+  expect(unlockSound).toHaveBeenCalled()
+  expect(playAlert).not.toHaveBeenCalled()
+
+  vi.mocked(useSoundBlocked).mockReturnValue(false)
+  await act(async () => root.render(<MemoryRouter key="de-novo"><App /></MemoryRouter>))
+  expect(button('Ativar som')).toBeUndefined()
 })

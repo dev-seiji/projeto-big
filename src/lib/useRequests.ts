@@ -48,7 +48,8 @@ export function useNewRequestAlert(requests: ReplenishmentRequest[] | undefined,
   useEffect(() => {
     if (!requests) return
     const fresh = known.current ? requests.filter((r) => r.status === 'pendente' && !known.current!.has(r.id)) : []
-    known.current = new Set(requests.map((r) => r.id))
+    // Soma, não troca: resposta atrasada pode omitir um pedido, e ele voltaria como novo.
+    known.current = new Set([...(known.current ?? []), ...requests.map((r) => r.id)])
     if (fresh.length === 0) return
     if (soundOn) void playAlert()
     const [first] = fresh
