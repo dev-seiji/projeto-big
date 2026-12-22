@@ -2,7 +2,7 @@
 
 Sistema web (PWA) para a loja pedir a reposição de itens ao depósito e acompanhar o atendimento.
 
-Feito com React, Vite, TypeScript, Tailwind CSS, shadcn/ui e Supabase. A hospedagem prevista é a Cloudflare Pages.
+Feito com React, Vite, TypeScript, Tailwind CSS, shadcn/ui e Supabase. Hospedado na Cloudflare Pages.
 
 ## Situação
 
@@ -14,7 +14,7 @@ O QA passou num projeto Supabase de teste, e há uma versão de teste na Cloudfl
 
 Para aprovar:
 
-- a proposta e a versão de teste;
+- a versão de teste;
 - a regra de cancelamento: só o administrador cancela pedido em separação ou em falta; a loja, só o próprio pedido que o estoque ainda não pegou; pedido entregue não é cancelado;
 - as telas, que ainda são provisórias.
 
