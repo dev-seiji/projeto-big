@@ -6,12 +6,18 @@ import { api } from '@/lib/api'
 import type { Profile, ReplenishmentRequest } from '@/lib/types'
 import { useRequests } from '@/lib/useRequests'
 import { Photo } from '@/components/request'
+import { compressPhoto } from '@/lib/photo'
+import { unlockSound } from '@/lib/sound'
+import { MemoryRouter } from 'react-router'
+import { App } from '../App'
 import { Admin } from './Admin'
 import { Estoque } from './Estoque'
 import { Historico } from './Historico'
 import { Solicitar } from './Solicitar'
 
-vi.mock('@/lib/api', () => ({ api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), createRequest: vi.fn(), listUsers: vi.fn(), listHistory: vi.fn(), createUser: vi.fn(), setUserActive: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
+vi.mock('@/lib/api', () => ({ isDemo: false, api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), createRequest: vi.fn(), listUsers: vi.fn(), listHistory: vi.fn(), createUser: vi.fn(), currentProfile: vi.fn(), onSessionChange: vi.fn(() => () => {}), setUserActive: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
+vi.mock('@/lib/photo', () => ({ compressPhoto: vi.fn() }))
+vi.mock('@/lib/sound', () => ({ playAlert: vi.fn(), unlockSound: vi.fn() }))
 
 const request = (id: string, item: string) =>
   ({
@@ -213,4 +219,22 @@ test('loja e histórico mostram quem cancelou e o motivo; o que a própria loja 
   vi.mocked(api.listHistory).mockResolvedValue({ rows: [canceled], hasMore: false })
   await act(async () => root.render(<Historico />))
   expect(row('Trena').textContent).toMatch(/Cancelado por: Gerência, 05\/01.*Motivo do cancelamento: Saiu de linha/)
+})
+
+test('o toque em Entrar já libera o som do aviso', async () => {
+  vi.mocked(api.currentProfile).mockResolvedValue(null)
+  await act(async () => root.render(<MemoryRouter><App /></MemoryRouter>))
+  act(() => button('Entrar').click())
+  expect(unlockSound).toHaveBeenCalled()
+})
+
+test('enquanto a foto nova é preparada, não dá para remover a antiga e vê-la voltar', async () => {
+  vi.mocked(compressPhoto).mockResolvedValueOnce(new Blob(['a'])).mockReturnValueOnce(new Promise(() => {}))
+  show(<Solicitar profile={{ id: 'loja' } as Profile} feed={feed()} onLost={() => {}} />)
+  const input = document.querySelector<HTMLInputElement>('input[type=file]')!
+  Object.defineProperty(input, 'files', { value: [new File(['a'], 'a.jpg')] })
+  await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+  expect(button('Remover foto').disabled).toBe(false)
+  await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+  expect(button('Remover foto').disabled).toBe(true)
 })

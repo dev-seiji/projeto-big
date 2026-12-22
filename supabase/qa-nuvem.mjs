@@ -7,7 +7,7 @@
  *
  * As chaves são lidas da CLI na memória e passadas só ao processo dos testes: nada vai para
  * arquivo nem para a tela. Só aceita o projeto com o nome abaixo e sem nenhuma conta real, para nunca
- * atingir a produção. No fim, passando ou não, apaga as contas, os pedidos e as fotos que o teste criou.
+ * atingir a produção. No fim, passando ou não, apaga toda conta `qa-` (até a criada à mão), com pedidos e fotos.
  */
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'

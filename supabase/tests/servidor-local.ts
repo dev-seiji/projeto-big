@@ -42,7 +42,8 @@ if (error) throw error
 
 process.env.VITE_SUPABASE_URL = supabase.url
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY = supabase.publishableKey
-const app = await createServer({ server: { host } })
+// O servidor fica aberto no Wi-Fi: entrega só o app, não os outros arquivos da pasta.
+const app = await createServer({ server: { host, fs: { allow: ['src', 'public', 'node_modules'] } } })
 await app.listen()
 
 console.log(`

@@ -64,7 +64,7 @@ npx supabase login
 node supabase/qa-nuvem.mjs
 ```
 
-O script para se houver no projeto alguma conta que não seja do teste. Depois aplica o banco, desliga o cadastro público e publica a função (perguntando antes de cada um) e repete o `qa.test.ts`. No fim, passando ou não, apaga as contas, os pedidos e as fotos que criou (o banco, de novo, só depois de perguntar). Nenhuma chave é gravada nem exibida.
+O script para se houver no projeto alguma conta que não seja do teste. Depois aplica o banco, desliga o cadastro público e publica a função (perguntando antes de cada um) e repete o `qa.test.ts`. No fim, passando ou não, apaga toda conta com nome `qa-`, mesmo criada à mão, com os pedidos e as fotos dela (o banco, de novo, só depois de perguntar). Nenhuma chave é gravada nem exibida.
 
 ## Ligar a um projeto Supabase
 

@@ -14,9 +14,11 @@ const quote = (value: string) => (/[;"\r\n]/.test(value) ? `"${value.replaceAll(
 /** O apóstrofo impede o Excel de executar como fórmula um texto digitado por alguém. */
 function typed(text: string | null | undefined, isCode = false) {
   if (!text) return ''
+  // Código como -204A: estes caracteres não formam fórmula perigosa, e o apóstrofo apareceria no Excel.
+  if (isCode && /^[+-][\w .,:/-]*$/.test(text)) return exact(text)
   if (/^\s*[=+\-@]|^[\t\r\n]/.test(text)) return "'" + text
   // 255 é o limite do Excel para texto dentro de fórmula.
-  return text.length <= 255 && (isCode || /^[\d\s.,:/-]*\d[\d\s.,:/-]*$/.test(text)) ? exact(text) : text
+  return text.length <= 255 && (isCode || /^[\d\s.,:/-]*\d[\d\s.,:/-]*(e[+-]?\d+)?$/i.test(text)) ? exact(text) : text
 }
 
 function when(iso: string | null) {

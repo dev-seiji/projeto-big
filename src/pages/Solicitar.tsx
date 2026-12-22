@@ -185,7 +185,7 @@ function RequestForm({ suggestions, onSent, onLost }: {
         {photo && (
           <div className="flex items-center gap-3">
             <img src={photo.url} alt="Foto do pedido" className="size-24 object-cover" />
-            <Button type="button" variant="ghost" onClick={() => changePhoto(null)}><X aria-hidden />Remover foto</Button>
+            <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => changePhoto(null)}><X aria-hidden />Remover foto</Button>
           </div>
         )}
 

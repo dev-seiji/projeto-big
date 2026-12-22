@@ -97,11 +97,17 @@ test.each([
   ['1E5', '"=""1E5"""'],
   ['a";b', '"=""a"""";b"""'],
   ['=1+1', "'=1+1"],
+  ['-204A', '"=""-204A"""'],
+  ['+55', '"=""+55"""'],
+  ['-1+A1', "'-1+A1"],
+  ["-2|'x'!A0", "'-2|'x'!A0"],
 ])('código %j chega inteiro ao Excel, sem virar número nem data', (code, cell) => {
   expect(toCsv([request({ item_code: code })])).toContain(`;Luva M;${cell};5;`)
 })
 
 test('só número ou data em outro campo de texto também é protegido; texto comum não muda', () => {
+  expect(toCsv([request({ item_description: '1E5' })])).toContain(';"=""1E5""";;5;')
+  expect(toCsv([request({ item_description: 'Tubo 1E5' })])).toContain(';Tubo 1E5;;5;')
   const csv = toCsv([request({ item_description: '00123', notes: '3/4', location_note: 'Corredor 3-4' })])
   expect(csv).toContain(';"=""00123""";;5;')
   expect(csv).toContain(';Corredor 3-4;"=""3/4""";')

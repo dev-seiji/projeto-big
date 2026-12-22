@@ -30,6 +30,11 @@ export function App() {
   // undefined = ainda conferindo a sessão salva
   const [profile, setProfile] = useState<Profile | null>()
   const [error, setError] = useState('')
+  // Vale desde o toque em Entrar. O celular pode suspender o som com a tela apagada, e às vezes só um toque o traz de volta.
+  useEffect(() => {
+    addEventListener('click', unlockSound)
+    return () => removeEventListener('click', unlockSound)
+  }, [])
 
   function loadProfile() {
     setError('')
@@ -71,11 +76,6 @@ function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void
   const [soundOn, setSoundOn] = useState(false)
   const [lost, setLost] = useState('')
   useNewRequestAlert(profile.role === 'vendedor' ? undefined : feed.requests, soundOn)
-  // O celular pode suspender o som com a tela apagada, e às vezes só um toque o traz de volta.
-  useEffect(() => {
-    addEventListener('click', unlockSound)
-    return () => removeEventListener('click', unlockSound)
-  }, [])
   const pages = PAGES.filter((page) => page.roles.includes(profile.role))
   const screens: Record<string, ReactNode> = {
     '/estoque': <Estoque canCancel={profile.role === 'admin'} feed={feed} soundOn={soundOn} onSoundChange={setSoundOn} />,
