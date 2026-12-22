@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
 import { compressPhoto } from '@/lib/photo'
-import { outOfStockKey, ownOutOfStock, recentItems, requestsOnScreen, STATUS_LABEL } from '@/lib/requests'
+import { newId, outOfStockKey, ownOutOfStock, recentItems, requestsOnScreen, STATUS_LABEL } from '@/lib/requests'
 import { playAlert, unlockSound } from '@/lib/sound'
 import type { Profile, ReplenishmentRequest, Status } from '@/lib/types'
 import { useRequests } from '@/lib/useRequests'
@@ -131,8 +131,7 @@ function RequestForm({ suggestions, onSent }: { suggestions: string[]; onSent: (
     // Reenviar o mesmo conteúdo depois de uma falha repete o id, para não duplicar o pedido.
     const content = JSON.stringify([request, photo?.url])
     if (lastAttempt.current?.content !== content) {
-      // randomUUID não existe em http://, usado só para testar a demonstração pelo celular.
-      lastAttempt.current = { content, id: crypto.randomUUID?.() ?? String(Date.now()) }
+      lastAttempt.current = { content, id: newId() }
     }
 
     setBusy('send')
@@ -161,7 +160,7 @@ function RequestForm({ suggestions, onSent }: { suggestions: string[]; onSent: (
           <Label htmlFor="item" className="text-2xl font-bold">O que está faltando?</Label>
           <Input id="item" name="item" list="itens" required maxLength={200} autoComplete="off" placeholder="Ex.: luva nitrílica M" className="h-14 text-xl" />
           <datalist id="itens">
-            {suggestions.map((item) => <option key={item} value={item} />)}
+            {suggestions.map((item) => <option key={item}>{item}</option>)}
           </datalist>
         </div>
 

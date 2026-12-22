@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest'
-import { ownOutOfStock, recentItems, requestsOnScreen } from './requests'
+import { expect, test, vi } from 'vitest'
+import { newId, ownOutOfStock, recentItems, requestsOnScreen } from './requests'
 import type { ReplenishmentRequest } from './types'
 import { toEmail, toUsername } from './username'
 
@@ -34,4 +34,12 @@ test('aviso de falta só para quem pediu', () => {
     request({ id: 'c', status: 'pendente', requested_by: 'eu' }),
   ]
   expect(ownOutOfStock(list, 'eu').map((r) => r.id)).toEqual(['a'])
+})
+
+test('id do pedido é um UUID válido mesmo sem https', () => {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  expect(newId()).toMatch(uuid)
+  vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+  expect(newId()).toMatch(uuid)
+  vi.unstubAllGlobals()
 })

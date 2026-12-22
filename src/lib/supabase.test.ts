@@ -83,3 +83,18 @@ test('pedido que veio nas duas consultas fica na versão mais nova', async () =>
   )
   expect(await client.listRequests()).toMatchObject([{ status: 'em_separacao' }])
 })
+
+test('cancelar num aparelho desativado também sai para o login', async () => {
+  saveSession(3600)
+  const client = api(() => json(200, []))
+  await expect(client.cancelRequest('a')).rejects.toThrow('Não deu para cancelar')
+  expect(store.has('sb-x-auth-token')).toBe(false)
+})
+
+test('foto sem internet culpa a internet, não a foto', async () => {
+  saveSession(3600)
+  const client = api(() => {
+    throw new TypeError('Failed to fetch')
+  })
+  await expect(client.createRequest({ id: 'a' } as NewRequest, new Blob(['foto']))).rejects.toThrow('Sem conexão')
+})

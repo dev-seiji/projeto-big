@@ -116,8 +116,9 @@ export function createSupabaseApi(url: string, key: string): Api {
           .upload(photo_url, photo, { contentType: 'image/jpeg' })
         // Já existe: a tentativa anterior subiu a foto e falhou depois.
         if (error && !('statusCode' in error && String(error.statusCode) === '409')) {
+          const reason = explain(error)
+          if (reason.message === OFFLINE) throw reason
           await leaveIfDeactivated()
-          console.error(error)
           throw new Error('A foto não foi enviada. Tente de novo ou peça sem foto.')
         }
       }
@@ -136,7 +137,10 @@ export function createSupabaseApi(url: string, key: string): Api {
         .select('id')
       // A regra do banco recusa o cancelamento depois que o estoque começa a separar.
       if (error && error.code !== INVALID_STATUS) throw explain(error)
-      if (error || data.length === 0) throw new Error('Não deu para cancelar: o estoque já pegou este pedido.')
+      if (error || data.length === 0) {
+        await leaveIfDeactivated()
+        throw new Error('Não deu para cancelar: o estoque já pegou este pedido.')
+      }
     },
 
     async photoSrc(path) {
