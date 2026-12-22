@@ -8,15 +8,19 @@ export const STATUS_LABEL: Record<Status, string> = {
   cancelada: 'Cancelado',
 }
 
-/** Todo pedido em aberto aparece, por mais antigo que seja; os que mudaram por último completam a lista. */
+/**
+ * Todo pedido em aberto aparece, por mais antigo que seja; os que mudaram por último completam a lista.
+ * O que a própria loja cancelou some; o cancelado pelo administrador aparece mesmo com a lista cheia, para a loja saber.
+ */
 export function requestsOnScreen(requests: ReplenishmentRequest[], limit = 30): ReplenishmentRequest[] {
   const isOpen = (r: ReplenishmentRequest) => r.status === 'pendente' || r.status === 'em_separacao'
+  const canceledByAdmin = (r: ReplenishmentRequest) => r.status === 'cancelada' && r.canceled_by !== r.requested_by
   const room = Math.max(0, limit - requests.filter(isOpen).length)
   const closed = requests
     .filter((r) => !isOpen(r) && r.status !== 'cancelada')
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
     .slice(0, room)
-  return requests.filter((r) => isOpen(r) || closed.includes(r))
+  return requests.filter((r) => isOpen(r) || canceledByAdmin(r) || closed.includes(r))
 }
 
 /** Nomes de itens já pedidos, sem repetir por diferença de maiúsculas, do mais recente ao mais antigo. */

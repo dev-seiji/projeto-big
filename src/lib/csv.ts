@@ -3,7 +3,7 @@ import type { ReplenishmentRequest } from './types'
 
 const HEADER = [
   'Pedido em', 'Aparelho', 'Item', 'Código', 'Quantidade', 'Ainda na loja', 'Etiqueta e preço', 'Urgente',
-  'Situação', 'Local', 'Observação', 'Observação do estoque', 'Atendido por', 'Finalizado em',
+  'Situação', 'Local', 'Observação', 'Observação do estoque', 'Atendido por', 'Finalizado em', 'Cancelado por', 'Motivo do cancelamento',
 ]
 
 /** O apóstrofo impede o Excel de executar como fórmula um texto digitado por alguém. */
@@ -35,6 +35,8 @@ export function toCsv(rows: ReplenishmentRequest[]): string {
     typed(r.stock_notes),
     typed(r.assignee?.name),
     when(r.completed_at),
+    typed(r.canceler?.name),
+    typed(r.cancel_reason),
   ])
   return '\uFEFF' + [HEADER, ...lines].map((line) => line.map(quote).join(';') + '\r\n').join('')
 }

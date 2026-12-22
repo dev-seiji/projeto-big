@@ -87,7 +87,7 @@ test('pedido que veio nas duas consultas fica na versão mais nova', async () =>
 test('cancelar num aparelho desativado também sai para o login', async () => {
   saveSession(3600)
   const client = api(() => json(200, []))
-  await expect(client.cancelRequest('a')).rejects.toThrow('Não deu para cancelar')
+  await expect(client.cancelRequest({ id: 'a', status: 'pendente' } as ReplenishmentRequest, null)).rejects.toThrow('Não deu para cancelar')
   expect(store.has('sb-x-auth-token')).toBe(false)
 })
 
@@ -138,9 +138,15 @@ test('falta em aberto não entra no limite dos finalizados', async () => {
 
 test('repetir uma ação já gravada, cuja resposta se perdeu, conta como sucesso', async () => {
   saveSession(3600)
-  let saved = { status: 'cancelada', assigned_to: null as string | null, stock_notes: null as string | null }
+  let saved: object = { status: 'cancelada', canceled_by: 'u1', cancel_reason: null }
   const client = api((_, init) => json(200, init.method === 'PATCH' ? [] : [saved]))
-  await expect(client.cancelRequest('a')).resolves.toBeUndefined()
+  await expect(client.cancelRequest({ id: 'a', status: 'pendente' } as ReplenishmentRequest, null)).resolves.toBeUndefined()
+
+  const missing = { id: 'a', status: 'sem_estoque' } as ReplenishmentRequest
+  // Outro administrador cancelou antes: o motivo digitado aqui não foi gravado.
+  await expect(client.cancelRequest(missing, 'Saiu de linha')).rejects.toThrow('Outro aparelho')
+  saved = { status: 'cancelada', canceled_by: 'u2', cancel_reason: null }
+  await expect(client.cancelRequest(missing, null)).rejects.toThrow('Outro aparelho')
 
   const order = { id: 'a', status: 'pendente' } as ReplenishmentRequest
   saved = { status: 'em_separacao', assigned_to: 'u1', stock_notes: null }
@@ -163,7 +169,7 @@ test('queda da internet ao conferir uma ação não culpa outro aparelho', async
     throw new TypeError('Failed to fetch')
   })
   // A biblioteca repete a leitura por alguns segundos antes de desistir.
-  const result = expect(client.cancelRequest('a')).rejects.toThrow('Sem conexão')
+  const result = expect(client.cancelRequest({ id: 'a', status: 'pendente' } as ReplenishmentRequest, null)).rejects.toThrow('Sem conexão')
   await vi.advanceTimersByTimeAsync(60_000)
   await result
 })

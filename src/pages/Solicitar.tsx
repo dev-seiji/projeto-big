@@ -265,7 +265,7 @@ function RequestList({ requests, profileId, onChange }: { requests?: Replenishme
     setError('')
     setCanceling((ids) => [...ids, request.id])
     try {
-      await api.cancelRequest(request.id)
+      await api.cancelRequest(request, null)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -291,7 +291,7 @@ function RequestList({ requests, profileId, onChange }: { requests?: Replenishme
                 <strong className={r.status === 'sem_estoque' ? 'text-destructive' : ''}>{STATUS_LABEL[r.status]}</strong>
                 <Tags request={r} />
               </p>
-              {r.stock_notes && <p>{r.stock_notes}</p>}
+              {r.status === 'cancelada' ? <p>por {r.canceler?.name}{r.cancel_reason && `: ${r.cancel_reason}`}</p> : r.stock_notes && <p>{r.stock_notes}</p>}
             </div>
             {r.status === 'pendente' && r.requested_by === profileId && (
               <Button variant="ghost" size="sm" className="self-start text-destructive" disabled={canceling.includes(r.id)} onClick={() => cancel(r)}

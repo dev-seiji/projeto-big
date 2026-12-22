@@ -188,9 +188,10 @@ describe('vendedor', () => {
     expect(await as(V2, setStatus('cancelada'))).toEqual([])
   })
 
-  it('não cancela depois que a separação começou', async () => {
-    await as(EST, setStatus('em_separacao'))
+  it.each(['em_separacao', 'sem_estoque', 'entregue'])('não cancela o próprio pedido em %s', async (status) => {
+    await as(EST, setStatus(status))
     expect(await as(V1, setStatus('cancelada'))).toEqual([])
+    expect(await root(`select status from replenishment_requests where id = '${REQ}'`)).toEqual([{ status }])
   })
 
   it.each(['pendente', 'em_separacao', 'entregue', 'sem_estoque'])('não muda o status para %s', async (status) => {
@@ -199,6 +200,8 @@ describe('vendedor', () => {
 
   it.each([
     ['stock_notes', "'x'"],
+    ['cancel_reason', "'x'"],
+    ['canceled_by', `'${V2}'`],
     ['assigned_to', `'${V1}'`],
     ['requested_qty', '99'],
     ['item_description', "'Outro'"],
@@ -245,6 +248,27 @@ describe('estoquista e admin', () => {
     expect(await as(ADM, setStatus('cancelada'))).toEqual([{ status: 'cancelada' }])
   })
 
+  it.each(['em_separacao', 'sem_estoque'])('só o admin cancela pedido em %s, e fica gravado quem, quando e por quê', async (status) => {
+    await as(EST, `update replenishment_requests set status = '${status}', stock_notes = 'Chega sexta' where id = '${REQ}'`)
+    expect(await code(as(EST, setStatus('cancelada')))).toBe(DENIED)
+    expect(await code(as(ADM, `update replenishment_requests set status = 'cancelada', canceled_by = '${EST}' where id = '${REQ}'`))).toBe(DENIED)
+    await as(ADM, `update replenishment_requests set status = 'cancelada', cancel_reason = 'Saiu de linha' where id = '${REQ}'`)
+    expect(
+      await as(V1, `select status, canceled_by, cancel_reason, assigned_to, stock_notes, completed_at is not null as done from replenishment_requests where id = '${REQ}'`),
+    ).toEqual([{ status: 'cancelada', canceled_by: ADM, cancel_reason: 'Saiu de linha', assigned_to: EST, stock_notes: 'Chega sexta', done: true }])
+    expect(await as(V1, "select actor_id, from_status, note from request_logs where to_status = 'cancelada'")).toEqual([
+      { actor_id: ADM, from_status: status, note: 'Saiu de linha' },
+    ])
+    for (const next of ['pendente', 'em_separacao', 'sem_estoque', 'entregue']) {
+      expect(await code(as(ADM, setStatus(next)))).toBe('23514')
+    }
+  })
+
+  it('motivo sem cancelamento não fica gravado', async () => {
+    await as(EST, `update replenishment_requests set status = 'em_separacao', cancel_reason = 'x' where id = '${REQ}'`)
+    expect(await root(`select cancel_reason, canceled_by from replenishment_requests where id = '${REQ}'`)).toEqual([{ cancel_reason: null, canceled_by: null }])
+  })
+
   it('não alteram o que o vendedor escreveu', async () => {
     for (const uid of [EST, ADM]) {
       expect(await code(as(uid, 'update replenishment_requests set requested_qty = 1'))).toBe(DENIED)
@@ -254,11 +278,11 @@ describe('estoquista e admin', () => {
   it('transições inválidas são recusadas', async () => {
     await as(ADM, setStatus('em_separacao'))
     expect(await code(as(ADM, setStatus('pendente')))).toBe('23514')
-    expect(await code(as(ADM, setStatus('cancelada')))).toBe('23514')
     await as(ADM, setStatus('sem_estoque'))
     expect(await code(as(ADM, setStatus('pendente')))).toBe('23514')
     await as(ADM, setStatus('entregue'))
     expect(await code(as(ADM, setStatus('em_separacao')))).toBe('23514')
+    expect(await code(as(ADM, setStatus('cancelada')))).toBe('23514')
     expect(await code(as(ADM, `update replenishment_requests set stock_notes = 'x' where id = '${REQ}'`))).toBe('23514')
   })
 })

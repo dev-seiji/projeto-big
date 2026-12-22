@@ -31,9 +31,12 @@ export interface ReplenishmentRequest {
   created_at: string
   updated_at: string
   completed_at: string | null
+  canceled_by: string | null
+  cancel_reason: string | null
   requester: { name: string } | null
   /** Último aparelho do estoque que mexeu no pedido. */
   assignee: { name: string } | null
+  canceler: { name: string } | null
 }
 
 export interface RequestLog {
@@ -84,7 +87,8 @@ export interface Api {
   listRequests(): Promise<ReplenishmentRequest[]>
   /** Repetir a chamada com o mesmo `id` não duplica o pedido. */
   createRequest(request: NewRequest, photo: Blob | null): Promise<void>
-  cancelRequest(id: string): Promise<void>
+  /** Falha se outro aparelho mudou o pedido depois que ele apareceu nesta tela. */
+  cancelRequest(request: ReplenishmentRequest, reason: string | null): Promise<void>
   /** Falha se outro aparelho mudou o pedido depois que ele apareceu nesta tela. */
   updateStatus(request: ReplenishmentRequest, status: Status, stockNotes: string | null): Promise<void>
   /** Uma página do histórico, do mais novo ao mais antigo. */

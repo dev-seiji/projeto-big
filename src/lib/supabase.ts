@@ -5,13 +5,14 @@ import { toEmail, toUsername } from './username'
 
 const OFFLINE = 'Sem conexão com o sistema. Confira a internet e tente de novo.'
 const DEACTIVATED = 'Este aparelho está desativado. Fale com o administrador.'
+const CHANGED = 'Outro aparelho já mudou este pedido. Confira como ele está agora.'
 const DENIED = '42501'
 const DUPLICATE = '23505'
 const INVALID_STATUS = '23514'
 const HISTORY_PAGE = 50
 /** Máximo de linhas que o Supabase devolve por consulta. */
 const EXPORT_PAGE = 1000
-const REQUEST_FIELDS = '*, requester:profiles!requested_by(name), assignee:profiles!assigned_to(name)'
+const REQUEST_FIELDS = '*, requester:profiles!requested_by(name), assignee:profiles!assigned_to(name), canceler:profiles!canceled_by(name)'
 
 /** Só culpa a internet quando a falha é mesmo de rede; o erro original fica no console. */
 function explain(error: { message: string }): Error {
@@ -43,12 +44,16 @@ export function createSupabaseApi(url: string, key: string): Api {
   }
 
   /** O banco pode ter gravado e só a resposta se perdido: repetir a ação não pode culpar outro aparelho. */
-  async function savedBefore(id: string, status: Status, stockNotes: string | null = null) {
-    const { data, error } = await db.from('replenishment_requests').select('status, assigned_to, stock_notes').eq('id', id).maybeSingle()
+  async function savedBefore(id: string, status: Status, note: string | null) {
+    const { data, error } = await db
+      .from('replenishment_requests')
+      .select('status, assigned_to, stock_notes, canceled_by, cancel_reason')
+      .eq('id', id)
+      .maybeSingle()
     if (error) throw explain(error)
     if (data?.status !== status) return false
-    if (status === 'cancelada') return true
-    return data.stock_notes === stockNotes && data.assigned_to === (await db.auth.getSession()).data.session?.user.id
+    const [savedNote, author] = status === 'cancelada' ? [data.cancel_reason, data.canceled_by] : [data.stock_notes, data.assigned_to]
+    return savedNote === note && author === (await db.auth.getSession()).data.session?.user.id
   }
 
   function history(filter: HistoryFilter) {
@@ -154,18 +159,18 @@ export function createSupabaseApi(url: string, key: string): Api {
       throw explain(error)
     },
 
-    async cancelRequest(id) {
+    async cancelRequest(request, reason) {
       const { data, error } = await db
         .from('replenishment_requests')
-        .update({ status: 'cancelada' })
-        .eq('id', id)
+        .update({ status: 'cancelada', cancel_reason: reason })
+        .eq('id', request.id)
+        .eq('status', request.status)
         .select('id')
-      // A regra do banco recusa o cancelamento depois que o estoque começa a separar.
       if (error && error.code !== INVALID_STATUS) throw explain(error)
       if (error || data.length === 0) {
-        if (await savedBefore(id, 'cancelada')) return
+        if (await savedBefore(request.id, 'cancelada', reason)) return
         await leaveIfDeactivated()
-        throw new Error('Não deu para cancelar: o estoque já pegou este pedido.')
+        throw new Error(request.status === 'pendente' ? 'Não deu para cancelar: o estoque já pegou este pedido.' : CHANGED)
       }
     },
 
@@ -182,7 +187,7 @@ export function createSupabaseApi(url: string, key: string): Api {
       if (error || data.length === 0) {
         if (await savedBefore(request.id, status, stockNotes)) return
         await leaveIfDeactivated()
-        throw new Error('Outro aparelho já mudou este pedido. Confira como ele está agora.')
+        throw new Error(CHANGED)
       }
     },
 

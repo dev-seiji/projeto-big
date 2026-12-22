@@ -21,13 +21,16 @@ const request = (fields: Partial<ReplenishmentRequest> = {}): ReplenishmentReque
   created_at: new Date(2026, 0, 5, 9, 7).toISOString(),
   updated_at: new Date(2026, 0, 5, 9, 7).toISOString(),
   completed_at: null,
+  canceled_by: null,
+  cancel_reason: null,
+  canceler: null,
   requester: { name: 'Balcão 1' },
   assignee: null,
   ...fields,
 })
 
 const HEADER =
-  '\uFEFFPedido em;Aparelho;Item;Código;Quantidade;Ainda na loja;Etiqueta e preço;Urgente;Situação;Local;Observação;Observação do estoque;Atendido por;Finalizado em\r\n'
+  '\uFEFFPedido em;Aparelho;Item;Código;Quantidade;Ainda na loja;Etiqueta e preço;Urgente;Situação;Local;Observação;Observação do estoque;Atendido por;Finalizado em;Cancelado por;Motivo do cancelamento\r\n'
 
 test('sem pedidos sai só o cabeçalho', () => {
   expect(toCsv([])).toBe(HEADER)
@@ -48,9 +51,13 @@ test('cada campo vai para a sua coluna', () => {
   })
   expect(toCsv([full, request()])).toBe(
     HEADER +
-      '05/01/2026 09:07;Balcão 1;Luva M;EX-204;5;0;Sim;Sim;Entregue;Corredor 2;Cliente espera;Última caixa;Depósito 1;05/01/2026 23:59\r\n' +
-      '05/01/2026 09:07;Balcão 1;Luva M;;5;;Não;Não;Aguardando;;;;;\r\n',
+      '05/01/2026 09:07;Balcão 1;Luva M;EX-204;5;0;Sim;Sim;Entregue;Corredor 2;Cliente espera;Última caixa;Depósito 1;05/01/2026 23:59;;\r\n' +
+      '05/01/2026 09:07;Balcão 1;Luva M;;5;;Não;Não;Aguardando;;;;;;;\r\n',
   )
+  const canceled = request({
+    status: 'cancelada', canceler: { name: 'Gerência' }, cancel_reason: '=1+1', completed_at: new Date(2026, 0, 6, 8).toISOString(),
+  })
+  expect(toCsv([canceled])).toContain("Cancelado;;;;;06/01/2026 08:00;Gerência;'=1+1\r\n")
 })
 
 test.each([

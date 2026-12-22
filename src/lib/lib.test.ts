@@ -28,6 +28,18 @@ test('pedido em aberto nunca some da lista', () => {
   expect(requestsOnScreen(list, 0).map((r) => r.id)).toEqual(['4'])
 })
 
+test('pedido cancelado pelo administrador aparece mesmo com a lista cheia; o que a loja cancelou, não', () => {
+  const list = [
+    ...Array.from({ length: 30 }, (_, i) => request({ id: String(i), status: 'pendente' })),
+    request({ id: 'adm', status: 'cancelada', requested_by: 'eu', canceled_by: 'adm', updated_at: '2026-01-01' }),
+    request({ id: 'eu', status: 'cancelada', requested_by: 'eu', canceled_by: 'eu', updated_at: '2026-01-02' }),
+  ]
+  expect(requestsOnScreen(list).map((r) => r.id).slice(30)).toEqual(['adm'])
+  // E não tira a vaga da falta.
+  const missing = request({ id: 'falta', status: 'sem_estoque', updated_at: '2026-01-01' })
+  expect(requestsOnScreen([list[30], missing], 1).map((r) => r.id)).toEqual(['adm', 'falta'])
+})
+
 test('aviso de falta só para quem pediu', () => {
   const list = [
     request({ id: 'a', status: 'sem_estoque', requested_by: 'eu' }),

@@ -3,7 +3,7 @@ import type { Api, HistoryFilter, Profile, ReplenishmentRequest, RequestLog } fr
 import { toUsername } from './username'
 
 /** Dados fictícios no navegador. Abas do mesmo navegador funcionam como aparelhos diferentes. */
-const DB = 'demo-db-2'
+const DB = 'demo-db-3'
 const SESSION = 'demo-session'
 
 interface DemoDb {
@@ -19,7 +19,7 @@ function addLog(db: DemoDb, request: ReplenishmentRequest, from: RequestLog['fro
     request_id: request.id,
     from_status: from,
     to_status: request.status,
-    note: request.stock_notes,
+    note: request.status === 'cancelada' ? request.cancel_reason : request.stock_notes,
     created_at: at,
     actor: { name: actor },
   })
@@ -62,6 +62,9 @@ function seed(): DemoDb {
     created_at: minutesAgo(minutes),
     updated_at: minutesAgo(minutes),
     completed_at: null,
+    canceled_by: null,
+    cancel_reason: null,
+    canceler: null,
     requester: { name: users[by].name },
     assignee: ['em_separacao', 'sem_estoque', 'entregue'].includes(fields.status ?? '') ? { name: users[2].name } : null,
     ...fields,
@@ -157,6 +160,9 @@ export function createDemoApi(): Api {
           created_at: now,
           updated_at: now,
           completed_at: null,
+          canceled_by: null,
+          cancel_reason: null,
+          canceler: null,
           requester: { name: user.name },
           assignee: null,
         }
@@ -165,13 +171,16 @@ export function createDemoApi(): Api {
       })
     },
 
-    async cancelRequest(requestId) {
+    async cancelRequest({ id: requestId, status: expected }, reason) {
+      const user = me()!
       write((db) => {
         const request = db.requests.find((r) => r.id === requestId)
-        if (request?.status !== 'pendente') throw new Error('Não deu para cancelar: o estoque já pegou este pedido.')
-        request.status = 'cancelada'
-        request.updated_at = request.completed_at = new Date().toISOString()
-        addLog(db, request, 'pendente', me()!.name, request.updated_at)
+        if (request?.status !== expected) throw new Error('Outro aparelho já mudou este pedido. Confira como ele está agora.')
+        const now = new Date().toISOString()
+        Object.assign(request, {
+          status: 'cancelada', canceled_by: user.id, canceler: { name: user.name }, cancel_reason: reason, updated_at: now, completed_at: now,
+        })
+        addLog(db, request, expected, user.name, now)
       })
     },
 

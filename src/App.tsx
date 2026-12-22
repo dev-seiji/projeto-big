@@ -78,7 +78,7 @@ function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void
   }, [])
   const pages = PAGES.filter((page) => page.roles.includes(profile.role))
   const screens: Record<string, ReactNode> = {
-    '/estoque': <Estoque feed={feed} soundOn={soundOn} onSoundChange={setSoundOn} />,
+    '/estoque': <Estoque canCancel={profile.role === 'admin'} feed={feed} soundOn={soundOn} onSoundChange={setSoundOn} />,
     '/solicitar': <Solicitar profile={profile} feed={feed} onLost={setLost} />,
     '/historico': <Historico />,
     '/admin': <Admin profile={profile} />,

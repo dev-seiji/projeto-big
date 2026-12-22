@@ -227,15 +227,74 @@ describe('pedidos', () => {
     expect(await find(devices.loja1, id)).toMatchObject({ status: 'pendente' })
   })
 
-  it('só quem pediu cancela, e só antes da separação', async () => {
+  it('entre as lojas, só quem pediu cancela, e só antes da separação', async () => {
     const mine = await create(devices.loja1)
-    await expect(devices.loja2.api.cancelRequest(mine.id)).rejects.toThrow('Não deu para cancelar')
-    await devices.loja1.api.cancelRequest(mine.id)
+    await expect(devices.loja2.api.cancelRequest(mine, null)).rejects.toThrow('Não deu para cancelar')
+    await devices.loja1.api.cancelRequest(mine, null)
     expect(await find(devices.loja1, mine.id)).toMatchObject({ status: 'cancelada' })
 
     const taken = await create(devices.loja1)
     expect((await setStatus(devices.estoque, taken.id, 'em_separacao')).data).toHaveLength(1)
-    await expect(devices.loja1.api.cancelRequest(taken.id)).rejects.toThrow('Não deu para cancelar')
+    await expect(devices.loja1.api.cancelRequest(taken, null)).rejects.toThrow('Não deu para cancelar')
+  })
+
+  it.each(['em_separacao', 'sem_estoque'] as const)('só o admin cancela pedido em %s, e a loja pede o item de novo', async (status) => {
+    const { id } = await create(devices.loja1)
+    await setStatus(devices.estoque, id, status)
+    const order = (await find(devices.loja1, id))!
+    for (const device of [devices.loja1, devices.loja2, devices.estoque]) {
+      await expect(device.api.cancelRequest(order, 'x')).rejects.toThrow()
+      expect((await setStatus(device, id, 'cancelada')).data ?? []).toEqual([])
+    }
+    expect(await find(devices.loja1, id)).toMatchObject({ status, canceler: null })
+
+    await devices.admin.api.cancelRequest(order, 'Saiu de linha')
+    const canceled = { status: 'cancelada', cancel_reason: 'Saiu de linha', canceler: { name: devices.admin.profile.name } }
+    expect(await find(devices.loja1, id)).toMatchObject(canceled)
+    const all = { from: '', to: '', status: 'cancelada', urgentOnly: false } as const
+    expect((await devices.loja1.api.exportHistory(all)).find((r) => r.id === id)).toMatchObject(canceled)
+    expect((await devices.loja1.api.listLogs(id)).at(-1)).toMatchObject({
+      from_status: status, to_status: 'cancelada', note: 'Saiu de linha', actor: { name: devices.admin.profile.name },
+    })
+
+    const again = await create(devices.loja1)
+    expect(again).toMatchObject({ status: 'pendente', item_description: order.item_description })
+    expect(await find(devices.loja1, id)).toMatchObject(canceled)
+  })
+
+  it.each(['em_separacao', 'sem_estoque'] as const)('quem chega depois com a tela velha, em %s, não desfaz nem o cancelamento nem a entrega', async (status) => {
+    for (const final of ['cancelada', 'entregue'] as const) {
+      const { id } = await create(devices.loja1)
+      await setStatus(devices.estoque, id, status)
+      const order = (await find(devices.admin, id))!
+      const cancel = () => devices.admin.api.cancelRequest(order, null)
+      const deliver = () => devices.estoque.api.updateStatus(order, 'entregue', null)
+      const [first, late] = final === 'cancelada' ? [cancel, deliver] : [deliver, cancel]
+      await first()
+      await expect(late()).rejects.toThrow('Outro aparelho')
+      const saved = (await find(devices.loja1, id))!
+      expect(saved).toMatchObject({ status: final, cancel_reason: null, canceled_by: final === 'cancelada' ? devices.admin.profile.id : null })
+      expect(saved.completed_at).not.toBeNull()
+    }
+  })
+
+  it('cancelar e entregar ao mesmo tempo: só um vale, e o outro fica sabendo', async () => {
+    for (const cancelFirst of [true, false, true, false]) {
+      const { id } = await create(devices.loja1)
+      await setStatus(devices.estoque, id, 'em_separacao')
+      const order = (await find(devices.admin, id))!
+      const cancel = () => devices.admin.api.cancelRequest(order, null)
+      const deliver = () => devices.estoque.api.updateStatus(order, 'entregue', null)
+      const results = await Promise.allSettled((cancelFirst ? [cancel, deliver] : [deliver, cancel]).map((action) => action()))
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+      expect(results.find((r) => r.status === 'rejected')?.reason.message).toContain('Outro aparelho')
+      const canceled = (results[0].status === 'fulfilled') === cancelFirst
+      const { status } = (await find(devices.loja1, id))!
+      expect(status).toBe(canceled ? 'cancelada' : 'entregue')
+      expect((await devices.loja1.api.listLogs(id)).map((log) => log.to_status)).toEqual(['pendente', 'em_separacao', status])
+      // Nem direto na API, sem a conferência do app, o pedido finalizado muda.
+      expect((await setStatus(devices.admin, id, canceled ? 'entregue' : 'cancelada')).error?.code).toBe('23514')
+    }
   })
 
   it('o histórico grava quem fez cada passo e não pode ser alterado', async () => {

@@ -156,6 +156,8 @@ function Row({ request: r }: { request: ReplenishmentRequest }) {
         {r.location_note && <p>Local: {r.location_note}</p>}
         {r.notes && <p>Observação: {r.notes}</p>}
         {r.stock_notes && <p>Observação do estoque: {r.stock_notes}</p>}
+        {r.canceler && <p>Cancelado por: {r.canceler.name}, {formatWhen(r.completed_at!)}</p>}
+        {r.cancel_reason && <p>Motivo do cancelamento: {r.cancel_reason}</p>}
         <Steps request={r} />
       </div>
     </li>

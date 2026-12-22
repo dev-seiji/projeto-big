@@ -15,7 +15,13 @@ const COLUMNS = [
   { status: 'em_separacao', title: 'Em separação', empty: 'Nenhum pedido em separação.' },
 ]
 
-export function Estoque({ feed, soundOn, onSoundChange }: {
+const DIALOG = {
+  sem_estoque: { title: 'Acabou', text: 'recebe o aviso na hora.', label: 'Observação (opcional)', example: 'Ex.: chega na sexta', action: 'Avisar que acabou' },
+  cancelada: { title: 'Cancelar', text: 'vê que foi cancelado. Não dá para desfazer.', label: 'Motivo (opcional)', example: 'Ex.: saiu de linha', action: 'Cancelar pedido' },
+}
+
+export function Estoque({ canCancel, feed, soundOn, onSoundChange }: {
+  canCancel: boolean
   feed: RequestFeed
   soundOn: boolean
   onSoundChange: (on: boolean) => void
@@ -23,7 +29,7 @@ export function Estoque({ feed, soundOn, onSoundChange }: {
   const { requests, live, error, reload } = feed
   const [message, setMessage] = useState('')
   const [busyIds, setBusyIds] = useState<string[]>([])
-  const [outOfStock, setOutOfStock] = useState<ReplenishmentRequest | null>(null)
+  const [asking, setAsking] = useState<{ request: ReplenishmentRequest; to: keyof typeof DIALOG } | null>(null)
   const queue = requests && stockQueue(requests)
   const missing = requests?.filter((r) => r.status === 'sem_estoque') ?? []
 
@@ -42,9 +48,9 @@ export function Estoque({ feed, soundOn, onSoundChange }: {
     setBusyIds((ids) => [...ids, request.id])
     setMessage('')
     try {
-      await api.updateStatus(request, status, note)
+      await (status === 'cancelada' ? api.cancelRequest(request, note) : api.updateStatus(request, status, note))
       // Só a janela deste pedido: outra pode ter sido aberta enquanto a resposta não vinha.
-      setOutOfStock((open) => (open?.id === request.id ? null : open))
+      setAsking((open) => (open?.request.id === request.id ? null : open))
     } catch (e) {
       failure = (e as Error).message
       setMessage(failure)
@@ -61,7 +67,13 @@ export function Estoque({ feed, soundOn, onSoundChange }: {
       )}
       <Button className="flex-1 bg-done hover:bg-done/85" onClick={() => update(request, 'entregue')}>Entregue</Button>
       {request.status !== 'sem_estoque' && (
-        <Button variant="outline" className="flex-1" onClick={() => setOutOfStock(request)}>Acabou</Button>
+        <Button variant="outline" className="flex-1" onClick={() => setAsking({ request, to: 'sem_estoque' })}>Acabou</Button>
+      )}
+      {canCancel && request.status !== 'pendente' && (
+        <Button variant="ghost" className="text-destructive" onClick={() => setAsking({ request, to: 'cancelada' })}
+          aria-label={`Cancelar pedido de ${request.item_description}`}>
+          Cancelar
+        </Button>
       )}
     </fieldset>
   )
@@ -110,12 +122,13 @@ export function Estoque({ feed, soundOn, onSoundChange }: {
         </details>
       )}
 
-      {outOfStock && (
-        <OutOfStockDialog
-          request={outOfStock}
-          busy={busyIds.includes(outOfStock.id)}
-          onClose={() => setOutOfStock(null)}
-          onConfirm={(note) => update(outOfStock, 'sem_estoque', note)}
+      {asking && (
+        <NoteDialog
+          {...DIALOG[asking.to]}
+          request={asking.request}
+          busy={busyIds.includes(asking.request.id)}
+          onClose={() => setAsking(null)}
+          onConfirm={(note) => update(asking.request, asking.to, note)}
         />
       )}
     </main>
@@ -153,7 +166,7 @@ function Row({ request: r, children }: { request: ReplenishmentRequest; children
   )
 }
 
-function OutOfStockDialog({ request, busy, onClose, onConfirm }: {
+function NoteDialog({ title, text, label, example, action, request, busy, onClose, onConfirm }: (typeof DIALOG)[keyof typeof DIALOG] & {
   request: ReplenishmentRequest
   busy: boolean
   onClose: () => void
@@ -173,17 +186,17 @@ function OutOfStockDialog({ request, busy, onClose, onConfirm }: {
   }
 
   return (
-    <dialog ref={dialog} onClose={onClose} aria-labelledby="acabou" className="m-auto w-[min(28rem,95vw)] bg-card p-5 backdrop:bg-black/60">
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="pergunta" className="m-auto w-[min(28rem,95vw)] bg-card p-5 backdrop:bg-black/60">
       <form onSubmit={submit} className="grid gap-4">
-        <h2 id="acabou" className="text-xl font-bold break-words">Acabou: {request.item_description}?</h2>
-        <p>{request.requester?.name} recebe o aviso na hora.</p>
+        <h2 id="pergunta" className="text-xl font-bold break-words">{title}: {request.item_description}?</h2>
+        <p>{request.requester?.name} {text}</p>
         <div className="grid gap-2">
-          <Label htmlFor="note">Observação (opcional)</Label>
-          <Input id="note" name="note" maxLength={500} autoComplete="off" placeholder="Ex.: chega na sexta" />
+          <Label htmlFor="note">{label}</Label>
+          <Input id="note" name="note" maxLength={500} autoComplete="off" placeholder={example} />
         </div>
         {error && <p role="alert" className="font-semibold text-destructive">{error}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button disabled={busy} className="flex-1 bg-destructive hover:bg-destructive/85">Avisar que acabou</Button>
+          <Button disabled={busy} className="flex-1 bg-destructive hover:bg-destructive/85">{action}</Button>
           <Button type="button" variant="outline" onClick={() => dialog.current?.close()}>Voltar</Button>
         </div>
       </form>

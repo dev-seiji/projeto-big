@@ -8,9 +8,10 @@ import { useRequests } from '@/lib/useRequests'
 import { Photo } from '@/components/request'
 import { Admin } from './Admin'
 import { Estoque } from './Estoque'
+import { Historico } from './Historico'
 import { Solicitar } from './Solicitar'
 
-vi.mock('@/lib/api', () => ({ api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), createRequest: vi.fn(), listUsers: vi.fn(), createUser: vi.fn(), setUserActive: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
+vi.mock('@/lib/api', () => ({ api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), createRequest: vi.fn(), listUsers: vi.fn(), listHistory: vi.fn(), createUser: vi.fn(), setUserActive: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
 
 const request = (id: string, item: string) =>
   ({
@@ -61,7 +62,7 @@ test('toque duplo em Cancelar envia um pedido só e não mostra erro', async () 
 
 test('dois pedidos atendidos ao mesmo tempo: cada um só destrava quando a resposta dele chega', async () => {
   const answers = pending(api.updateStatus)
-  show(<Estoque feed={feed(request('a', 'Trena'), request('b', 'Luva'))} soundOn={false} onSoundChange={() => {}} />)
+  show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'), request('b', 'Luva'))} soundOn={false} onSoundChange={() => {}} />)
 
   act(() => button('Separar', row('Trena')).click())
   act(() => button('Separar', row('Luva')).click())
@@ -77,7 +78,7 @@ test('dois pedidos atendidos ao mesmo tempo: cada um só destrava quando a respo
 
 test('terminar um pedido não fecha a janela "Acabou" aberta para outro', async () => {
   const answers = pending(api.updateStatus)
-  show(<Estoque feed={feed(request('a', 'Trena'), request('b', 'Luva'))} soundOn={false} onSoundChange={() => {}} />)
+  show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'), request('b', 'Luva'))} soundOn={false} onSoundChange={() => {}} />)
 
   act(() => button('Separar', row('Trena')).click())
   act(() => button('Acabou', row('Luva')).click())
@@ -117,7 +118,7 @@ test('a lista usa cada resposta que chega, mas nunca volta para uma mais velha',
 
 test('falha ao avisar "Acabou" mantém a janela e a observação', async () => {
   const answers = pending(api.updateStatus)
-  show(<Estoque feed={feed(request('a', 'Trena'))} soundOn={false} onSoundChange={() => {}} />)
+  show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'))} soundOn={false} onSoundChange={() => {}} />)
   act(() => button('Acabou', row('Trena')).click())
   document.querySelector<HTMLInputElement>('#note')!.value = 'Chega sexta'
   act(() => button('Avisar que acabou').click())
@@ -183,4 +184,33 @@ test('aparelhos: a lista se atualiza mesmo com erro, e a falha dela não esconde
   await act(async () => button('Desativar').click())
   expect(document.querySelector('[role=status]')?.textContent).toBe('Sem conexão')
   expect(button('Reativar')).toBeDefined()
+})
+
+test('só o administrador vê Cancelar, só em Acabou ou Em separação, e precisa confirmar', async () => {
+  const queue = [request('a', 'Trena'), { ...request('b', 'Luva'), status: 'em_separacao' }, { ...request('c', 'Fita'), status: 'sem_estoque' }] as ReplenishmentRequest[]
+  const estoque = (canCancel: boolean) => <Estoque canCancel={canCancel} feed={feed(...queue)} soundOn={false} onSoundChange={() => {}} />
+  show(estoque(false))
+  expect(button('Cancelar')).toBeUndefined()
+
+  show(estoque(true))
+  expect(['Trena', 'Luva', 'Fita'].map((item) => Boolean(button('Cancelar', row(item))))).toEqual([false, true, true])
+  act(() => button('Cancelar', row('Fita')).click())
+  expect(api.cancelRequest).not.toHaveBeenCalled()
+  document.querySelector<HTMLInputElement>('#note')!.value = ' Saiu de linha '
+  await act(async () => button('Cancelar pedido').click())
+  expect(api.cancelRequest).toHaveBeenCalledExactlyOnceWith(queue[2], 'Saiu de linha')
+  expect(api.updateStatus).not.toHaveBeenCalled()
+  expect(document.querySelector('dialog')).toBeNull()
+})
+
+test('loja e histórico mostram quem cancelou e o motivo; o que a própria loja cancelou some da lista', async () => {
+  const canceled = { ...request('a', 'Trena'), status: 'cancelada', canceled_by: 'adm', canceler: { name: 'Gerência' }, cancel_reason: 'Saiu de linha', completed_at: '2026-01-05T13:00:00Z' } as ReplenishmentRequest
+  const own = { ...canceled, id: 'b', item_description: 'Luva', canceled_by: 'loja' } as ReplenishmentRequest
+  show(<Solicitar profile={{ id: 'loja' } as Profile} feed={feed(canceled, own)} onLost={() => {}} />)
+  expect(row('Trena').textContent).toMatch(/Cancelado.*por Gerência.*Saiu de linha/)
+  expect(row('Luva')).toBeUndefined()
+
+  vi.mocked(api.listHistory).mockResolvedValue({ rows: [canceled], hasMore: false })
+  await act(async () => root.render(<Historico />))
+  expect(row('Trena').textContent).toMatch(/Cancelado por: Gerência, 05\/01.*Motivo do cancelamento: Saiu de linha/)
 })
