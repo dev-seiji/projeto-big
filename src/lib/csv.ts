@@ -6,10 +6,18 @@ const HEADER = [
   'Situação', 'Local', 'Observação', 'Observação do estoque', 'Atendido por', 'Finalizado em', 'Cancelado por', 'Motivo do cancelamento',
 ]
 
-/** O apóstrofo impede o Excel de executar como fórmula um texto digitado por alguém. */
-const typed = (text: string | null | undefined) => (text ?? '').replace(/^(?=\s*[=+\-@]|[\t\r\n])/, "'")
+/** O Excel converte número e data ao abrir: 00123 vira 123, e 3-4 vira 3 de abril. A fórmula de texto preserva. */
+const exact = (text: string) => `="${text.replaceAll('"', '""')}"`
 const yesNo = (value: boolean) => (value ? 'Sim' : 'Não')
 const quote = (value: string) => (/[;"\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value)
+
+/** O apóstrofo impede o Excel de executar como fórmula um texto digitado por alguém. */
+function typed(text: string | null | undefined, isCode = false) {
+  if (!text) return ''
+  if (/^\s*[=+\-@]|^[\t\r\n]/.test(text)) return "'" + text
+  // 255 é o limite do Excel para texto dentro de fórmula.
+  return text.length <= 255 && (isCode || /^[\d\s.,:/-]*\d[\d\s.,:/-]*$/.test(text)) ? exact(text) : text
+}
 
 function when(iso: string | null) {
   if (!iso) return ''
@@ -24,7 +32,7 @@ export function toCsv(rows: ReplenishmentRequest[]): string {
     when(r.created_at),
     typed(r.requester?.name),
     typed(r.item_description),
-    typed(r.item_code),
+    typed(r.item_code, true),
     String(r.requested_qty),
     String(r.current_qty ?? ''),
     yesNo(r.needs_label_and_price),

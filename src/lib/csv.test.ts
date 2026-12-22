@@ -51,7 +51,7 @@ test('cada campo vai para a sua coluna', () => {
   })
   expect(toCsv([full, request()])).toBe(
     HEADER +
-      '05/01/2026 09:07;Balcão 1;Luva M;EX-204;5;0;Sim;Sim;Entregue;Corredor 2;Cliente espera;Última caixa;Depósito 1;05/01/2026 23:59;;\r\n' +
+      '05/01/2026 09:07;Balcão 1;Luva M;"=""EX-204""";5;0;Sim;Sim;Entregue;Corredor 2;Cliente espera;Última caixa;Depósito 1;05/01/2026 23:59;;\r\n' +
       '05/01/2026 09:07;Balcão 1;Luva M;;5;;Não;Não;Aguardando;;;;;;;\r\n',
   )
   const canceled = request({
@@ -88,4 +88,21 @@ test('toda coluna de texto digitado é protegida, e número não', () => {
     }),
   ])
   expect(csv).toContain(";'=a;'=b;'=c;5;-1;Não;Não;Aguardando;'=d;'=e;'=f;'=g;")
+})
+
+test.each([
+  ['00123', '"=""00123"""'],
+  ['7891234567890', '"=""7891234567890"""'],
+  ['3-4', '"=""3-4"""'],
+  ['1E5', '"=""1E5"""'],
+  ['a";b', '"=""a"""";b"""'],
+  ['=1+1', "'=1+1"],
+])('código %j chega inteiro ao Excel, sem virar número nem data', (code, cell) => {
+  expect(toCsv([request({ item_code: code })])).toContain(`;Luva M;${cell};5;`)
+})
+
+test('só número ou data em outro campo de texto também é protegido; texto comum não muda', () => {
+  const csv = toCsv([request({ item_description: '00123', notes: '3/4', location_note: 'Corredor 3-4' })])
+  expect(csv).toContain(';"=""00123""";;5;')
+  expect(csv).toContain(';Corredor 3-4;"=""3/4""";')
 })
