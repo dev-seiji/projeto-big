@@ -61,7 +61,7 @@ await testAccounts()
 // Sempre com o alvo explícito, sem `link`, para não deixar a pasta vinculada a este projeto.
 run(`npx supabase db push --remote=${ref}${yes}`)
 run(`npx supabase config push --remote=${ref}${yes}`)
-run(`npx supabase functions deploy admin-users --use-api --remote=${ref}`)
+run(`npx supabase functions deploy admin-users --use-api --remote=${ref}${yes}`)
 
 const tests = spawnSync('npx vitest run supabase/tests/qa.test.ts --reporter=verbose', {
   cwd: folder,
