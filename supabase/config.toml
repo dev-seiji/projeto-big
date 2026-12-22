@@ -1,0 +1,14 @@
+project_id = "reposicao-de-estoque"
+
+[auth]
+# Só o admin cria contas, pela função admin-users.
+enable_signup = false
+minimum_password_length = 8
+
+[auth.email]
+# Apesar do nome, `false` aqui desliga também o login por e-mail e senha.
+enable_signup = true
+
+[functions.admin-users]
+# A própria função confere o token; a checagem da plataforma só aceita as chaves antigas.
+verify_jwt = false
