@@ -8,7 +8,22 @@ Feito com React, Vite, TypeScript, Tailwind CSS, shadcn/ui e Supabase. A hospeda
 
 Pronto: login por aparelho, cadastro de aparelhos (`/admin`), pedido de reposição (`/solicitar`), fila do estoque com alertas (`/estoque`), histórico com exportação CSV (`/historico`), banco com regras de acesso (RLS) e função de administração.
 
-Falta: teste em celular físico e publicação. O banco e a função ainda não rodaram num projeto Supabase real.
+O QA passou num projeto Supabase de teste, e há uma versão de teste na Cloudflare Pages. Falta a versão final.
+
+## O que falta do cliente
+
+Para aprovar:
+
+- a proposta e a versão de teste;
+- a regra de cancelamento: só o administrador cancela pedido em separação ou em falta; a loja, só o próprio pedido que o estoque ainda não pegou; pedido entregue não é cancelado;
+- as telas, que ainda são provisórias.
+
+Para fornecer:
+
+- conta no Supabase e na Cloudflare, no nome dele;
+- a lista de aparelhos: nome de cada um e se é da loja, do estoque ou da administração;
+- quem será o administrador, que cria e guarda as senhas;
+- um horário para o teste na loja, com um vendedor e alguém do estoque.
 
 ## Rodar com dados fictícios
 
@@ -49,7 +64,7 @@ npx supabase login
 node supabase/qa-nuvem.mjs
 ```
 
-O script para se houver no projeto alguma conta que não seja do teste. Depois aplica o banco e desliga o cadastro público (perguntando antes), publica a função e repete o `qa.test.ts`. No fim, passando ou não, apaga as contas, os pedidos e as fotos que criou (o banco, de novo, só depois de perguntar). Nenhuma chave é gravada nem exibida.
+O script para se houver no projeto alguma conta que não seja do teste. Depois aplica o banco, desliga o cadastro público e publica a função (perguntando antes de cada um) e repete o `qa.test.ts`. No fim, passando ou não, apaga as contas, os pedidos e as fotos que criou (o banco, de novo, só depois de perguntar). Nenhuma chave é gravada nem exibida.
 
 ## Ligar a um projeto Supabase
 
