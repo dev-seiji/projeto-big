@@ -41,11 +41,11 @@ export function Estoque({ feed, soundOn, onSoundChange }: {
     setMessage('')
     try {
       await api.updateStatus(request, status, note)
-      setOutOfStock(null)
     } catch (e) {
-      setOutOfStock(null)
       setMessage((e as Error).message)
     }
+    // Só a janela deste pedido: outra pode ter sido aberta enquanto a resposta não vinha.
+    setOutOfStock((open) => (open?.id === request.id ? null : open))
     await reload()
     setBusyIds((ids) => ids.filter((id) => id !== request.id))
   }
@@ -156,7 +156,10 @@ function OutOfStockDialog({ request, busy, onClose, onConfirm }: {
   onConfirm: (note: string | null) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => dialog.current?.showModal(), [])
+  useEffect(() => {
+    // Em desenvolvimento o efeito roda duas vezes, e navegador antigo dá erro ao abrir o que já está aberto.
+    if (!dialog.current?.open) dialog.current?.showModal()
+  }, [])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

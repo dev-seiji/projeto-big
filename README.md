@@ -69,3 +69,10 @@ O script mostra e confirma cada mudança, aplica o banco, desliga o cadastro pú
 Os outros aparelhos são cadastrados em `/admin`. Cada aparelho tem usuário e senha; o e-mail `@aparelho.internal` é interno e não recebe mensagens.
 
 Este repositório guarda só código genérico e dados fictícios.
+
+## Limites conhecidos
+
+- No histórico, um pedido que muda de status entre duas páginas da lista pode esconder outro até recarregar. A exportação CSV não tem esse limite.
+- Qualquer aparelho ativo consegue ler nome, usuário e perfil dos outros aparelhos.
+- Mudar só a observação do estoque direto pela API, sem mudar o status, não gera registro no histórico.
+- A tela carrega no máximo 1.000 pedidos em aberto, contando os que estão em falta. Acima disso os mais antigos só aparecem no histórico.
