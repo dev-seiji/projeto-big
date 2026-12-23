@@ -94,3 +94,5 @@ Este repositório guarda só código genérico e dados fictícios.
 - No Chrome do Android não há notificação do sistema, porque ela exige um service worker, que este app não tem. Lá valem o som e o aviso na tela.
 - Depois de abrir ou recarregar a página, o som só toca após o primeiro toque na tela. É regra dos navegadores. Enquanto isso, a tela mostra um aviso com o botão "Ativar som". O alerta que chega nesse intervalo aparece na tela, mas não toca depois.
 - Um app que fica aberto continua na versão antiga até ser recarregado.
+- A tela de Aparelhos ainda não troca a senha de um aparelho. Se a senha se perder, cadastre outro aparelho ou troque pelo painel do Supabase.
+- Um aparelho desativado perde o acesso na hora, mas a tela dele pode levar até 5 minutos para voltar ao login.

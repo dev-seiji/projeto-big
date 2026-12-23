@@ -122,6 +122,42 @@ test('a lista usa cada resposta que chega, mas nunca volta para uma mais velha',
   expect([shown(), current.error]).toEqual([['c'], 'Sem conexão'])
 })
 
+test('lista que falhou é buscada de novo sozinha, e a que deu certo é conferida de vez em quando', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.mocked(api.listRequests).mockRejectedValue(new Error('Sem conexão'))
+    const List = () => {
+      const { requests, error } = useRequests()
+      return <p>{error || requests?.map((r) => r.item_description).join()}</p>
+    }
+    await act(async () => root.render(<List />))
+    // A segunda falha igual não muda a tela, e mesmo assim tem de haver a terceira tentativa.
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(document.body.textContent).toBe('Sem conexão')
+    vi.mocked(api.listRequests).mockResolvedValue([request('a', 'Trena')])
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(document.body.textContent).toBe('Trena')
+
+    const calls = vi.mocked(api.listRequests).mock.calls.length
+    await act(() => vi.advanceTimersByTimeAsync(299_000))
+    expect(api.listRequests).toHaveBeenCalledTimes(calls)
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(api.listRequests).toHaveBeenCalledTimes(calls + 1)
+
+    // Rede lenta: a próxima busca espera a atual terminar, e nada recomeça depois que a tela fecha.
+    let answer!: (list: ReplenishmentRequest[]) => void
+    vi.mocked(api.listRequests).mockImplementation(() => new Promise((ok) => void (answer = ok)))
+    await act(() => vi.advanceTimersByTimeAsync(900_000))
+    expect(api.listRequests).toHaveBeenCalledTimes(calls + 2)
+    act(() => root.render(null))
+    answer([])
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(api.listRequests).toHaveBeenCalledTimes(calls + 2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('falha ao avisar "Acabou" mantém a janela e a observação', async () => {
   const answers = pending(api.updateStatus)
   show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'))} soundOn={false} onSoundChange={() => {}} />)

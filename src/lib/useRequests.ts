@@ -39,6 +39,21 @@ export function useRequests() {
     }
   }, [])
 
+  // Busca que falhou e aparelho desativado não geram evento: sem isto, a tela ficaria parada.
+  // A espera só recomeça quando a busca termina, para uma tentativa não atropelar a outra em rede lenta.
+  useEffect(() => {
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    const wait = () => {
+      if (active) timer = setTimeout(() => void reload().then(wait), error ? 30_000 : 300_000)
+    }
+    wait()
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [error])
+
   return { requests, live, error, reload }
 }
 
