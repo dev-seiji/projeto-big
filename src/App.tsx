@@ -126,6 +126,8 @@ function Shell({ profile, onSignOut }: { profile: Profile; onSignOut: () => void
   }
 
   async function signOut() {
+    // Com a conta ainda aberta, para o servidor também esquecer este aparelho. Sem internet, Sair não espera.
+    await Promise.race([disconnectPush().catch(console.error), new Promise((done) => setTimeout(done, 3000))])
     await api.signOut()
     onSignOut()
   }

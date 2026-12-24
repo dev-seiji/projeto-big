@@ -273,5 +273,6 @@ export function createSupabaseApi(url: string, key: string): Api {
     setUserActive: (id, active) => invoke('admin-users', { action: 'set-active', id, active }),
     pushKey: async () => (await invoke('push', { action: 'key' })).key,
     savePush: (subscription) => invoke('push', { action: 'subscribe', ...subscription }),
+    removePush: (endpoint) => invoke('push', { action: 'unsubscribe', endpoint }),
   }
 }

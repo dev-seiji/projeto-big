@@ -159,6 +159,16 @@ test('o mesmo navegador em outra conta passa a receber só os avisos dela', asyn
   expect(received()).toEqual(['gerencia'])
 })
 
+test('ao sair, só a própria conta tira o aparelho do servidor', async () => {
+  const endpoint = service + 'estoque'
+  await call('loja', { action: 'unsubscribe', endpoint })
+  await call('loja', { action: 'notify', id: await newRequest('loja') })
+  expect(received()).toEqual(['estoque', 'gerencia'])
+  expect(await call('estoque', { action: 'unsubscribe', endpoint })).toEqual({ ok: true })
+  await call('loja', { action: 'notify', id: await newRequest('loja') })
+  expect(received()).toEqual(['gerencia'])
+})
+
 test('endereço fora dos serviços de notificação, chave torta e conta desativada são recusados', async () => {
   const good = await keys()
   for (const endpoint of ['http://fcm.googleapis.com/x', 'https://exemplo.com/x', 'https://fcm.googleapis.com.exemplo.com/x', 'https://exemplo.com/push.apple.com/', 'https://fcm.googleapis.com@exemplo.com/']) {

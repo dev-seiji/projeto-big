@@ -5,13 +5,14 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api } from './api'
 import { disconnectPush, usePush } from './push'
 
-vi.mock('./api', () => ({ api: { pushKey: vi.fn(async () => 'Y2hhdmU'), savePush: vi.fn(async () => {}) } }))
+vi.mock('./api', () => ({ api: { pushKey: vi.fn(async () => 'Y2hhdmU'), savePush: vi.fn(async () => {}), removePush: vi.fn(async () => {}) } }))
 
 let push: ReturnType<typeof usePush>
 let root: Root
 let subscription: object | null
 const pushManager = { getSubscription: vi.fn(async () => subscription), subscribe: vi.fn(async () => (subscription = device)) }
 const device = {
+  endpoint: 'https://fcm.googleapis.com/x',
   options: { applicationServerKey: new TextEncoder().encode('chave').buffer },
   toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'p', auth: 'a' } }),
   unsubscribe: async () => ((subscription = null), true),
@@ -98,6 +99,24 @@ test('abriu sem internet: religa ao voltar para o app; permissão tirada nas con
   permission.permission = 'denied'
   await back()
   expect(push.state).toBe('bloqueada')
+})
+
+test('o navegador cancelou a inscrição com o app aberto: ao voltar, liga de novo', async () => {
+  permission.permission = 'granted'
+  await open()
+  subscription = null
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  expect(pushManager.subscribe).toHaveBeenCalledTimes(2)
+  expect(push.state).toBe('ligada')
+})
+
+test('desligar tira o aparelho do servidor, e sem internet ainda cancela no navegador', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  subscription = device
+  vi.mocked(api.removePush).mockRejectedValueOnce(new Error('Sem conexão'))
+  await disconnectPush()
+  expect(api.removePush).toHaveBeenCalledWith('https://fcm.googleapis.com/x')
+  expect(subscription).toBeNull()
 })
 
 test('banco com outra chave: refaz a inscrição, em vez de dizer ligada e não receber', async () => {

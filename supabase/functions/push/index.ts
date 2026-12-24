@@ -54,6 +54,13 @@ async function subscribe(profileId: string, { endpoint, p256dh, auth }: Record<s
   return reply(200, { ok: true })
 }
 
+async function unsubscribe(profileId: string, { endpoint }: Record<string, unknown>) {
+  if (typeof endpoint !== 'string') return fail(400, 'Dados inválidos.')
+  const { error } = await db.from('push_subscriptions').delete().eq('endpoint', endpoint).eq('profile_id', profileId)
+  if (error) throw error
+  return reply(200, { ok: true })
+}
+
 /** Mesma regra do som: pedido novo avisa estoque e administrador; "Acabou" avisa só quem pediu. */
 async function notify(callerId: string, { id }: Record<string, unknown>) {
   if (typeof id !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return fail(400, 'Dados inválidos.')
@@ -122,6 +129,7 @@ async function handle(req: Request) {
   const body = await req.json().catch(() => null)
   if (body?.action === 'key') return reply(200, { key: publicKeyOf(await appKey()) })
   if (body?.action === 'subscribe') return subscribe(auth.user.id, body)
+  if (body?.action === 'unsubscribe') return unsubscribe(auth.user.id, body)
   if (body?.action === 'notify') return notify(auth.user.id, body)
   return fail(400, 'Ação inválida.')
 }

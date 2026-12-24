@@ -457,6 +457,8 @@ test('notificação: explica o que fazer no iPhone, mostra a falha e é desligad
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.mocked(disconnectPush).mockRejectedValueOnce(new Error('falhou'))
   await act(async () => button('Sair').click())
-  expect(disconnectPush).toHaveBeenCalledTimes(1)
+  expect(disconnectPush).toHaveBeenCalled()
+  // Antes de encerrar a conta: depois, o servidor não aceita mais o pedido.
+  expect(vi.mocked(disconnectPush).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.signOut).mock.invocationCallOrder[0])
   expect(api.signOut).toHaveBeenCalledTimes(1)
 })

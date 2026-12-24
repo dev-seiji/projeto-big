@@ -108,4 +108,5 @@ export interface Api {
   pushKey(): Promise<string>
   /** Liga as notificações deste navegador à conta aberta. */
   savePush(subscription: { endpoint: string; p256dh: string; auth: string }): Promise<void>
+  removePush(endpoint: string): Promise<void>
 }

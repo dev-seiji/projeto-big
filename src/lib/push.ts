@@ -17,6 +17,8 @@ function check(): PushState {
 const keyOf = ({ options }: PushSubscription) =>
   btoa(String.fromCharCode(...new Uint8Array(options.applicationServerKey!))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 
+const current = async () => (await navigator.serviceWorker.getRegistration())?.pushManager?.getSubscription()
+
 /** Ligar e desligar, um de cada vez: juntos, criam duas inscrições ou cancelam a da conta que acabou de entrar. */
 let queue = Promise.resolve()
 function next(action: () => Promise<void>) {
@@ -51,8 +53,10 @@ const tooLong = () =>
 export const disconnectPush = () =>
   next(async () => {
     if (!('serviceWorker' in navigator)) return
-    const registration = await navigator.serviceWorker.getRegistration()
-    await (await registration?.pushManager?.getSubscription())?.unsubscribe()
+    const subscription = await current()
+    if (!subscription) return
+    // No servidor também: se o app fechar antes de o navegador terminar, os avisos param do mesmo jeito.
+    await Promise.all([subscription.unsubscribe(), api.removePush(subscription.endpoint).catch(console.error)])
   })
 
 export function usePush() {
@@ -76,13 +80,14 @@ export function usePush() {
   useEffect(() => {
     const ready = () => check() === 'desligada' && Notification.permission === 'granted' && !localStorage.getItem(OFF)
     // Já permitido antes: religa sozinho, e na conta que está aberta agora.
-    const refresh = () => {
-      if (ready() && !on.current) run(turnOn).catch(console.error)
-      if (!ready()) void run(async () => check())
+    const refresh = async () => {
+      if (!ready()) return void run(async () => check())
+      // O navegador pode cancelar a inscrição sozinho: o topo não pode continuar dizendo que está ligada.
+      if (!on.current || !(await current())) await run(turnOn)
     }
-    refresh()
+    refresh().catch(console.error)
     // Na volta: a abertura pode ter falhado sem internet, e a permissão pode ter mudado nas configurações.
-    const onVisible = () => document.visibilityState === 'visible' && refresh()
+    const onVisible = () => document.visibilityState === 'visible' && refresh().catch(console.error)
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])

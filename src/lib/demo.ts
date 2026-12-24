@@ -239,6 +239,7 @@ export function createDemoApi(): Api {
 
     pushKey: async () => Promise.reject(new Error('Notificação não funciona com dados fictícios.')),
     savePush: async () => {},
+    removePush: async () => {},
   }
 }
 
