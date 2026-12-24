@@ -105,7 +105,13 @@ test('o navegador cancelou a inscrição com o app aberto: ao voltar, liga de no
   permission.permission = 'granted'
   await open()
   subscription = null
-  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  const back = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  // Sem internet para religar, o topo não pode continuar dizendo que está ligada.
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(api.pushKey).mockRejectedValueOnce(new Error('Sem conexão'))
+  await back()
+  expect(push.state).toBe('desligada')
+  await back()
   expect(pushManager.subscribe).toHaveBeenCalledTimes(2)
   expect(push.state).toBe('ligada')
 })

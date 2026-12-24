@@ -83,7 +83,10 @@ export function usePush() {
     const refresh = async () => {
       if (!ready()) return void run(async () => check())
       // O navegador pode cancelar a inscrição sozinho: o topo não pode continuar dizendo que está ligada.
-      if (!on.current || !(await current())) await run(turnOn)
+      if (on.current && (await current())) return
+      on.current = false
+      setState('desligada')
+      await run(turnOn)
     }
     refresh().catch(console.error)
     // Na volta: a abertura pode ter falhado sem internet, e a permissão pode ter mudado nas configurações.
