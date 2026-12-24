@@ -409,6 +409,31 @@ test('som bloqueado na loja mostra aviso com botão; liberado, o aviso some', as
   expect(button('Ativar som')).toBeUndefined()
 })
 
+test('sem conta aberta: ao voltar a internet, tenta de novo parar os avisos da conta anterior', async () => {
+  vi.mocked(api.onSessionChange).mockReturnValue(() => {})
+  vi.mocked(api.currentProfile).mockResolvedValue(null)
+  await act(async () => root.render(<MemoryRouter><App /></MemoryRouter>))
+  expect(disconnectPush).toHaveBeenCalledTimes(1)
+  await act(async () => void dispatchEvent(new Event('online')))
+  expect(disconnectPush).toHaveBeenCalledTimes(2)
+})
+
+test('conta trocada em outra aba enquanto o app abria: mostra a conta nova', async () => {
+  let change: (id: string | null) => void = () => {}
+  vi.mocked(api.onSessionChange).mockImplementation((listener) => ((change = listener), () => {}))
+  vi.mocked(api.subscribe).mockReturnValue(() => {})
+  vi.mocked(api.listRequests).mockResolvedValue([])
+  let answer = () => {}
+  vi.mocked(api.currentProfile)
+    .mockReturnValueOnce(new Promise((ok) => (answer = () => ok({ id: 'a', name: 'Conta A', role: 'estoquista' } as Profile))))
+    .mockResolvedValue({ id: 'b', name: 'Conta B', role: 'estoquista' } as Profile)
+  await act(async () => root.render(<MemoryRouter><App /></MemoryRouter>))
+  await act(async () => change('b'))
+  await act(async () => answer())
+  expect(document.body.textContent).toContain('Conta B')
+  expect(document.body.textContent).not.toContain('Conta A')
+})
+
 test('som e notificação aparecem ao lado de Sair em todas as telas', async () => {
   vi.mocked(api.listUsers).mockResolvedValue([])
   vi.mocked(api.listHistory).mockResolvedValue({ rows: [], hasMore: false })

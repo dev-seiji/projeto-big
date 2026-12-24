@@ -1,5 +1,5 @@
 import { Bell, BellOff, Volume2, VolumeX, type LucideIcon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes } from 'react-router'
 import { Button } from './components/ui/button'
 import { api, isDemo } from './lib/api'
@@ -53,20 +53,41 @@ export function App() {
     }
   }, [])
 
+  /** Conta da sessão aberta; undefined até o primeiro aviso. */
+  const session = useRef<string | null>(undefined)
   function loadProfile() {
     setError('')
-    api.currentProfile().then(setProfile, (e: Error) => setError(e.message))
+    api.currentProfile().then(
+      (loaded) => {
+        // A conta mudou em outra aba enquanto o perfil vinha: este já não vale.
+        if (loaded && session.current !== undefined && session.current !== loaded.id) {
+          if (session.current) loadProfile()
+          else setProfile(null)
+        } else setProfile(loaded)
+      },
+      (e: Error) => setError(e.message),
+    )
   }
   useEffect(() => {
     if (profile === undefined) loadProfile()
   }, [profile])
   // Sem conta aberta: saiu, a sessão venceu ou o app abriu no login. Os avisos da conta anterior não podem continuar.
+  // Repete na volta: sem internet, o navegador pode não ter conseguido cancelar.
   useEffect(() => {
-    if (profile === null) disconnectPush().catch(console.error)
+    if (profile !== null) return
+    const disconnect = () => void disconnectPush().catch(console.error)
+    disconnect()
+    addEventListener('online', disconnect)
+    document.addEventListener('visibilitychange', disconnect)
+    return () => {
+      removeEventListener('online', disconnect)
+      document.removeEventListener('visibilitychange', disconnect)
+    }
   }, [profile])
   useEffect(
     () =>
       api.onSessionChange((id) => {
+        session.current = id
         if (!id) {
           setError('')
           setProfile(null)

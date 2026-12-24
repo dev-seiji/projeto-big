@@ -125,6 +125,29 @@ test('desligar tira o aparelho do servidor, e sem internet ainda cancela no nave
   expect(subscription).toBeNull()
 })
 
+test('desligada enquanto a volta para o app ainda conferia: não religa sozinha', async () => {
+  permission.permission = 'granted'
+  await open()
+  let answer = () => {}
+  pushManager.getSubscription.mockReturnValueOnce(new Promise((ok) => (answer = () => ok(null))))
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await act(() => push.toggle())
+  await act(async () => answer())
+  expect(push.state).toBe('desligada')
+  expect(pushManager.subscribe).toHaveBeenCalledTimes(1)
+})
+
+test('iPhone no Safari, mesmo com as peças da notificação: manda instalar; pelo ícone: deixa ligar', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone')
+  await open()
+  expect(push.state).toBe('instalar')
+  Object.defineProperty(navigator, 'standalone', { configurable: true, value: true })
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  expect(push.state).toBe('desligada')
+  Reflect.deleteProperty(navigator, 'standalone')
+  vi.restoreAllMocks()
+})
+
 test('banco com outra chave: refaz a inscrição, em vez de dizer ligada e não receber', async () => {
   permission.permission = 'granted'
   subscription = { ...device, options: { applicationServerKey: new TextEncoder().encode('velha').buffer } }

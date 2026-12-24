@@ -49,8 +49,8 @@ async function subscribe(profileId: string, { endpoint, p256dh, auth }: Record<s
   const removed = await db.from('push_subscriptions').delete().eq('endpoint', endpoint)
   if (removed.error) throw removed.error
   const { error } = await db.from('push_subscriptions').insert({ endpoint, p256dh, auth, profile_id: profileId })
-  // Dois toques seguidos: o outro já gravou.
-  if (error && error.code !== '23505') throw error
+  // Inclui o conflito com outra conta no mesmo instante: o app mostra desligada, em vez de ligada sem receber.
+  if (error) throw error
   return reply(200, { ok: true })
 }
 

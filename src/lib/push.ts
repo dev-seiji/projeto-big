@@ -7,9 +7,11 @@ export type PushState = 'ligada' | 'desligada' | 'bloqueada' | 'instalar' | 'sem
 const OFF = 'notificacao-desligada'
 
 function check(): PushState {
+  const iphone = /iPhone|iPad/.test(navigator.userAgent)
+  // No iPhone só existe pelo ícone da Tela de Início.
+  if (iphone && !(navigator as { standalone?: boolean }).standalone) return 'instalar'
   if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) {
-    // No iPhone só existe pelo ícone da Tela de Início.
-    return /iPhone|iPad/.test(navigator.userAgent) ? 'instalar' : 'sem-suporte'
+    return iphone ? 'instalar' : 'sem-suporte'
   }
   return Notification.permission === 'denied' ? 'bloqueada' : 'desligada'
 }
@@ -84,6 +86,8 @@ export function usePush() {
       if (!ready()) return void run(async () => check())
       // O navegador pode cancelar a inscrição sozinho: o topo não pode continuar dizendo que está ligada.
       if (on.current && (await current())) return
+      // Pode ter sido desligada enquanto o navegador respondia.
+      if (!ready()) return
       on.current = false
       setState('desligada')
       await run(turnOn)
@@ -100,7 +104,7 @@ export function usePush() {
     run(async () => {
       if (state === 'ligada') {
         localStorage.setItem(OFF, '1')
-        await disconnectPush()
+        await Promise.race([disconnectPush(), tooLong()])
         return 'desligada'
       }
       if (state !== 'desligada') return check()
