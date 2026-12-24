@@ -1,0 +1,24 @@
+// Só notificações. Não guarda páginas: o app sempre vem da internet, na versão mais nova.
+self.addEventListener('push', (event) => {
+  const { title, body, url, tag } = event.data.json()
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      const open = windows.some((w) => w.visibilityState === 'visible')
+      // Com o app na tela, o som e a lista já avisam. O Safari exige mostrar sempre, senão corta as notificações.
+      const safari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent)
+      if (open && !safari) return
+      await self.registration.showNotification(title, { body, tag, icon: '/icons/icon-192.png', data: { url } })
+    })(),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(
+    (async () => {
+      const [open] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      await (open ? open.focus() : self.clients.openWindow(event.notification.data.url))
+    })(),
+  )
+})

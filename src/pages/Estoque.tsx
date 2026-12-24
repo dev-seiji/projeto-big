@@ -4,9 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
-import { askNotificationPermission } from '@/lib/notify'
 import { stockQueue } from '@/lib/requests'
-import { playAlert, unlockSound } from '@/lib/sound'
 import type { ReplenishmentRequest, Status } from '@/lib/types'
 import type { RequestFeed } from '@/lib/useRequests'
 
@@ -20,27 +18,13 @@ const DIALOG = {
   cancelada: { title: 'Cancelar', text: 'vê que foi cancelado. Não dá para desfazer.', label: 'Motivo (opcional)', example: 'Ex.: saiu de linha', action: 'Cancelar pedido' },
 }
 
-export function Estoque({ canCancel, feed, soundOn, onSoundChange }: {
-  canCancel: boolean
-  feed: RequestFeed
-  soundOn: boolean
-  onSoundChange: (on: boolean) => void
-}) {
+export function Estoque({ canCancel, feed }: { canCancel: boolean; feed: RequestFeed }) {
   const { requests, live, error, reload } = feed
   const [message, setMessage] = useState('')
   const [busyIds, setBusyIds] = useState<string[]>([])
   const [asking, setAsking] = useState<{ request: ReplenishmentRequest; to: keyof typeof DIALOG } | null>(null)
   const queue = requests && stockQueue(requests)
   const missing = requests?.filter((r) => r.status === 'sem_estoque') ?? []
-
-  function toggleSound() {
-    if (!soundOn) {
-      unlockSound()
-      void playAlert()
-      void askNotificationPermission()
-    }
-    onSoundChange(!soundOn)
-  }
 
   /** Devolve a mensagem de erro, ou vazio se deu certo. */
   async function update(request: ReplenishmentRequest, status: Status, note: string | null = null) {
@@ -87,9 +71,6 @@ export function Estoque({ canCancel, feed, soundOn, onSoundChange }: {
         <span className={live ? 'font-semibold text-done' : 'font-semibold text-destructive'}>
           {live ? 'Ao vivo' : 'Reconectando…'}
         </span>
-        <Button variant={soundOn ? 'outline' : 'default'} className="ml-auto" onClick={toggleSound}>
-          {soundOn ? 'Desativar alertas sonoros' : 'Ativar alertas sonoros'}
-        </Button>
       </div>
       {(message || error) && <p role="alert" className="mb-3 font-semibold text-destructive">{message || error}</p>}
 

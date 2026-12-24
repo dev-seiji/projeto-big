@@ -104,4 +104,8 @@ export interface Api {
   listUsers(): Promise<Profile[]>
   createUser(user: NewUser): Promise<void>
   setUserActive(id: string, active: boolean): Promise<void>
+  /** Chave pública que o navegador pede para aceitar notificações deste app. */
+  pushKey(): Promise<string>
+  /** Liga as notificações deste navegador à conta aberta. */
+  savePush(subscription: { endpoint: string; p256dh: string; auth: string }): Promise<void>
 }

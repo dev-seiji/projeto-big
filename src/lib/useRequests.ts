@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
-import { notify } from './notify'
 import { playAlert } from './sound'
 import type { ReplenishmentRequest } from './types'
 
@@ -57,7 +56,7 @@ export function useRequests() {
   return { requests, live, error, reload }
 }
 
-/** Toca e avisa quando chega pedido que não estava na tela; na abertura fica quieto. */
+/** Toca quando chega pedido que não estava na tela; na abertura fica quieto. */
 export function useNewRequestAlert(requests: ReplenishmentRequest[] | undefined, soundOn: boolean) {
   const known = useRef<Set<string>>(null)
   useEffect(() => {
@@ -65,12 +64,6 @@ export function useNewRequestAlert(requests: ReplenishmentRequest[] | undefined,
     const fresh = known.current ? requests.filter((r) => r.status === 'pendente' && !known.current!.has(r.id)) : []
     // Soma, não troca: resposta atrasada pode omitir um pedido, e ele voltaria como novo.
     known.current = new Set([...(known.current ?? []), ...requests.map((r) => r.id)])
-    if (fresh.length === 0) return
-    if (soundOn) void playAlert()
-    const [first] = fresh
-    notify(
-      fresh.some((r) => r.priority === 'urgente') ? 'Pedido urgente' : 'Novo pedido',
-      fresh.length === 1 ? `${first.requested_qty} × ${first.item_description}` : `${fresh.length} pedidos novos`,
-    )
+    if (fresh.length > 0 && soundOn) void playAlert()
   }, [requests, soundOn])
 }

@@ -24,7 +24,15 @@ function explain(error: { message: string }): Error {
 export function createSupabaseApi(url: string, key: string): Api {
   const db = createClient(url, key, {
     // Sem limite, uma conexão pendurada deixaria a tela em "Enviando…" para sempre.
-    global: { fetch: (input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(20_000) }) },
+    global: {
+      fetch: (input, init) =>
+        fetch(input, {
+          ...init,
+          signal: init?.signal ?? AbortSignal.timeout(20_000),
+          // O aviso segue mesmo se a pessoa fechar o app ou apagar a tela logo depois de enviar o pedido.
+          keepalive: String(input).endsWith('/functions/v1/push'),
+        }),
+    },
   })
 
   async function ownProfile(id: string): Promise<Profile | null> {
@@ -66,15 +74,19 @@ export function createSupabaseApi(url: string, key: string): Api {
     return query
   }
 
-  async function invokeAdmin(body: object) {
-    const { error } = await db.functions.invoke('admin-users', { body })
+  async function invoke(name: 'admin-users' | 'push', body: object) {
+    const { data, error } = await db.functions.invoke(name, { body })
     if (error instanceof FunctionsHttpError) {
       const answer = await error.context.json().catch(() => null)
       if (error.context.status === 401 || error.context.status === 403) await leaveIfDeactivated()
       throw new Error(answer?.error ?? 'Não foi possível salvar. Tente de novo.')
     }
     if (error) throw explain(error)
+    return data
   }
+
+  /** Sem esperar: o pedido já está gravado, e o som e a lista não dependem disto. */
+  const sendPush = (id: string) => void invoke('push', { action: 'notify', id }).catch(console.error)
 
   return {
     async currentProfile() {
@@ -154,7 +166,7 @@ export function createSupabaseApi(url: string, key: string): Api {
       }
       const { error } = await db.from('replenishment_requests').insert({ ...request, photo_url })
       // Id repetido: o pedido foi gravado antes e só a resposta se perdeu.
-      if (!error || error.code === DUPLICATE) return
+      if (!error || error.code === DUPLICATE) return sendPush(request.id)
       if (error.code === DENIED) await leaveIfDeactivated()
       throw explain(error)
     },
@@ -185,10 +197,12 @@ export function createSupabaseApi(url: string, key: string): Api {
         .select('id')
       if (error && error.code !== INVALID_STATUS) throw explain(error)
       if (error || data.length === 0) {
-        if (await savedBefore(request.id, status, stockNotes)) return
-        await leaveIfDeactivated()
-        throw new Error(CHANGED)
+        if (!(await savedBefore(request.id, status, stockNotes))) {
+          await leaveIfDeactivated()
+          throw new Error(CHANGED)
+        }
       }
+      if (status === 'sem_estoque') sendPush(request.id)
     },
 
     async listHistory(filter, offset) {
@@ -255,7 +269,9 @@ export function createSupabaseApi(url: string, key: string): Api {
       return data
     },
 
-    createUser: (user) => invokeAdmin({ action: 'create', ...user }),
-    setUserActive: (id, active) => invokeAdmin({ action: 'set-active', id, active }),
+    createUser: (user) => invoke('admin-users', { action: 'create', ...user }),
+    setUserActive: (id, active) => invoke('admin-users', { action: 'set-active', id, active }),
+    pushKey: async () => (await invoke('push', { action: 'key' })).key,
+    savePush: (subscription) => invoke('push', { action: 'subscribe', ...subscription }),
   }
 }

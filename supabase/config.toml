@@ -14,3 +14,6 @@ require_current_password = true
 [functions.admin-users]
 # A própria função confere o token; a checagem da plataforma só aceita as chaves antigas.
 verify_jwt = false
+
+[functions.push]
+verify_jwt = false

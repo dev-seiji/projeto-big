@@ -236,6 +236,9 @@ export function createDemoApi(): Api {
         db.users.find((u) => u.id === userId)!.active = active
       })
     },
+
+    pushKey: async () => Promise.reject(new Error('Notificação não funciona com dados fictícios.')),
+    savePush: async () => {},
   }
 }
 

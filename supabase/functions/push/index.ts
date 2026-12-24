@@ -1,0 +1,131 @@
+import { createClient } from 'npm:@supabase/supabase-js@2'
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
+import { createKey, fromBase64Url, publicKeyOf, send, type Subscription } from './webpush.ts'
+
+const reply = (status: number, body: unknown) => Response.json(body, { status, headers: corsHeaders })
+const fail = (status: number, error: string) => reply(status, { error })
+
+// Projetos novos só têm as chaves secretas em JSON; os antigos, a service_role.
+const secretKey =
+  JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+const url = Deno.env.get('SUPABASE_URL')!
+const db = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } })
+
+// O endereço vem do aparelho. Sem esta lista, a função poderia ser usada para chamar qualquer site.
+const SERVICES = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[\w-]+(\.[\w-]+)*\.(push\.apple\.com|notify\.windows\.com))\//
+
+async function appKey(): Promise<JsonWebKey> {
+  const read = async () => {
+    const { data, error } = await db.from('push_keys').select('jwk').maybeSingle()
+    if (error) throw error
+    return data?.jwk
+  }
+  const saved = await read()
+  if (saved) return saved
+  const jwk = await createKey()
+  const { error } = await db.from('push_keys').insert({ jwk })
+  if (!error) return jwk
+  // Outro aparelho pediu ao mesmo tempo e gravou primeiro: vale a dele.
+  if (error.code === '23505') return read()
+  throw error
+}
+
+const isBytes = (value: unknown, size: number) => {
+  try {
+    return typeof value === 'string' && fromBase64Url(value).length === size
+  } catch {
+    return false
+  }
+}
+
+async function subscribe(profileId: string, { endpoint, p256dh, auth }: Record<string, unknown>) {
+  if (typeof endpoint !== 'string' || endpoint.length > 1000 || !SERVICES.test(endpoint) || !isBytes(p256dh, 65) || !isBytes(auth, 16)) {
+    return fail(400, 'Este navegador não é aceito para notificações.')
+  }
+  // O mesmo navegador pode trocar de conta: vale a última que entrou.
+  const removed = await db.from('push_subscriptions').delete().eq('endpoint', endpoint)
+  if (removed.error) throw removed.error
+  const { error } = await db.from('push_subscriptions').insert({ endpoint, p256dh, auth, profile_id: profileId })
+  // Dois toques seguidos: o outro já gravou.
+  if (error && error.code !== '23505') throw error
+  return reply(200, { ok: true })
+}
+
+/** Mesma regra do som: pedido novo avisa estoque e administrador; "Acabou" avisa só quem pediu. */
+async function notify(callerId: string, { id }: Record<string, unknown>) {
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return fail(400, 'Dados inválidos.')
+  const found = await db
+    .from('replenishment_requests')
+    .select('id, item_description, requested_qty, priority, status, stock_notes, requested_by, assigned_to')
+    .eq('id', id)
+    .maybeSingle()
+  if (found.error) throw found.error
+  const request = found.data
+  const isNew = request?.status === 'pendente' && request.requested_by === callerId
+  const isOut = request?.status === 'sem_estoque' && request.assigned_to === callerId
+  if (!request || !(isNew || isOut)) return reply(200, { sent: 0 })
+
+  const profiles = db.from('profiles').select('id').eq('active', true).neq('id', callerId)
+  const people = await (isNew ? profiles.in('role', ['estoquista', 'admin']) : profiles.eq('id', request.requested_by))
+  if (people.error) throw people.error
+  if (people.data.length === 0) return reply(200, { sent: 0 })
+  const devices = await db
+    .from('push_subscriptions')
+    .select('endpoint, p256dh, auth')
+    .in('profile_id', people.data.map((person) => person.id))
+  if (devices.error) throw devices.error
+  if (devices.data.length === 0) return reply(200, { sent: 0 })
+
+  const message = JSON.stringify(
+    isNew
+      ? {
+          title: request.priority === 'urgente' ? 'Pedido urgente' : 'Novo pedido',
+          body: `${request.requested_qty} × ${request.item_description}`,
+          url: '/estoque',
+          tag: request.id,
+        }
+      : {
+          title: 'Acabou no estoque',
+          body: [request.item_description, request.stock_notes].filter(Boolean).join(': '),
+          url: '/solicitar',
+          tag: request.id,
+        },
+  )
+  const jwk = await appKey()
+  const results = await Promise.all(
+    (devices.data as Subscription[]).map(async (device) => {
+      const status = await send(device, message, jwk, url).catch((error) => (console.error('envio', error.message), 0))
+      // O aparelho desligou as notificações ou apagou o app.
+      if (status === 404 || status === 410) await db.from('push_subscriptions').delete().eq('endpoint', device.endpoint)
+      else if (status < 200 || status > 299) console.error('serviço de notificação respondeu', status)
+      return status >= 200 && status <= 299
+    }),
+  )
+  return reply(200, { sent: results.filter(Boolean).length })
+}
+
+async function handle(req: Request) {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders })
+  if (req.method !== 'POST') return fail(405, 'Método não permitido.')
+
+  const token = req.headers.get('Authorization')?.replace(/^Bearer /i, '')
+  if (!token) return fail(401, 'Entre de novo para continuar.')
+  const { data: auth, error: authError } = await db.auth.getUser(token)
+  if (authError || !auth.user) return fail(401, 'Entre de novo para continuar.')
+  const caller = await db.from('profiles').select('id').eq('id', auth.user.id).eq('active', true).maybeSingle()
+  if (caller.error) throw caller.error
+  if (!caller.data) return fail(403, 'Este aparelho está desativado.')
+
+  const body = await req.json().catch(() => null)
+  if (body?.action === 'key') return reply(200, { key: publicKeyOf(await appKey()) })
+  if (body?.action === 'subscribe') return subscribe(auth.user.id, body)
+  if (body?.action === 'notify') return notify(auth.user.id, body)
+  return fail(400, 'Ação inválida.')
+}
+
+Deno.serve((req: Request) =>
+  handle(req).catch((error) => {
+    console.error('inesperado', error.message)
+    return fail(500, 'Não foi possível concluir. Tente de novo.')
+  }),
+)

@@ -7,6 +7,7 @@ import type { Profile, ReplenishmentRequest } from '@/lib/types'
 import { useRequests } from '@/lib/useRequests'
 import { Photo } from '@/components/request'
 import { compressPhoto } from '@/lib/photo'
+import { disconnectPush, usePush, type PushState } from '@/lib/push'
 import { playAlert, unlockSound, useSoundBlocked, wakeSound } from '@/lib/sound'
 import { MemoryRouter } from 'react-router'
 import { App } from '../App'
@@ -17,6 +18,7 @@ import { Solicitar } from './Solicitar'
 
 vi.mock('@/lib/api', () => ({ isDemo: false, api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), createRequest: vi.fn(), listUsers: vi.fn(), listHistory: vi.fn(), createUser: vi.fn(), currentProfile: vi.fn(), onSessionChange: vi.fn(() => () => {}), setUserActive: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
 vi.mock('@/lib/photo', () => ({ compressPhoto: vi.fn() }))
+vi.mock('@/lib/push', () => ({ disconnectPush: vi.fn(), usePush: vi.fn() }))
 vi.mock('@/lib/sound', () => ({ playAlert: vi.fn(), wakeSound: vi.fn(), unlockSound: vi.fn(), useSoundBlocked: vi.fn() }))
 
 const request = (id: string, item: string) =>
@@ -30,6 +32,8 @@ let root: Root
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('confirm', () => true)
+  vi.mocked(usePush).mockReturnValue({ state: 'desligada', busy: false, toggle: vi.fn(async () => 'desligada' as const) })
+  vi.mocked(disconnectPush).mockResolvedValue()
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
 afterEach(() => {
@@ -68,7 +72,7 @@ test('toque duplo em Cancelar envia um pedido só e não mostra erro', async () 
 
 test('dois pedidos atendidos ao mesmo tempo: cada um só destrava quando a resposta dele chega', async () => {
   const answers = pending(api.updateStatus)
-  show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'), request('b', 'Luva'))} soundOn={false} onSoundChange={() => {}} />)
+  show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'), request('b', 'Luva'))} />)
 
   act(() => button('Separar', row('Trena')).click())
   act(() => button('Separar', row('Luva')).click())
@@ -84,7 +88,7 @@ test('dois pedidos atendidos ao mesmo tempo: cada um só destrava quando a respo
 
 test('terminar um pedido não fecha a janela "Acabou" aberta para outro', async () => {
   const answers = pending(api.updateStatus)
-  show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'), request('b', 'Luva'))} soundOn={false} onSoundChange={() => {}} />)
+  show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'), request('b', 'Luva'))} />)
 
   act(() => button('Separar', row('Trena')).click())
   act(() => button('Acabou', row('Luva')).click())
@@ -160,7 +164,7 @@ test('lista que falhou é buscada de novo sozinha, e a que deu certo é conferid
 
 test('falha ao avisar "Acabou" mantém a janela e a observação', async () => {
   const answers = pending(api.updateStatus)
-  show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'))} soundOn={false} onSoundChange={() => {}} />)
+  show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'))} />)
   act(() => button('Acabou', row('Trena')).click())
   document.querySelector<HTMLInputElement>('#note')!.value = 'Chega sexta'
   act(() => button('Avisar que acabou').click())
@@ -230,7 +234,7 @@ test('aparelhos: a lista se atualiza mesmo com erro, e a falha dela não esconde
 
 test('só o administrador vê Cancelar, só em Acabou ou Em separação, e precisa confirmar', async () => {
   const queue = [request('a', 'Trena'), { ...request('b', 'Luva'), status: 'em_separacao' }, { ...request('c', 'Fita'), status: 'sem_estoque' }] as ReplenishmentRequest[]
-  const estoque = (canCancel: boolean) => <Estoque canCancel={canCancel} feed={feed(...queue)} soundOn={false} onSoundChange={() => {}} />
+  const estoque = (canCancel: boolean) => <Estoque canCancel={canCancel} feed={feed(...queue)} />
   show(estoque(false))
   expect(button('Cancelar')).toBeUndefined()
 
@@ -297,10 +301,6 @@ test.each([
   ['vendedor', { enviar: 0, separar: 0, acabou: 1, cancelar: 0, entregue: 0 }],
 ] as const)('som na conta %s: cada ação toca só quando deve', async (role, expected) => {
   const update = await openApp(role)
-  if (role !== 'vendedor') {
-    act(() => button('Ativar alertas sonoros').click())
-    expect(playAlert).toHaveBeenCalledTimes(1)
-  }
   const at = (id: string, status: ReplenishmentRequest['status'], minute: number) =>
     ({ ...request(id, id), status, updated_at: `2026-01-05T12:0${minute}:00Z` })
   const old = at('antigo', 'pendente', 0)
@@ -338,8 +338,7 @@ test('estoque: pedido em separação cancelado pelo administrador avisa sem som,
   await update(separating, waiting)
   expect(band()).toBeUndefined()
 
-  // Ao vivo e com o som ligado: avisa, mas não toca. A lista pode omitir o pedido por um instante.
-  act(() => button('Ativar alertas sonoros').click())
+  // Ao vivo: avisa, mas não toca. A lista pode omitir o pedido por um instante.
   await update()
   expect(await update(canceled, { ...waiting, status: 'cancelada', canceled_by: 'loja' })).toBe(0)
   expect(band()).toContain('Trena')
@@ -365,7 +364,6 @@ test('estoque: pedido em separação cancelado pelo administrador avisa sem som,
 test('pedido ou falta antiga que some da lista por um instante e volta não toca de novo', async () => {
   const old = request('antigo', 'antigo')
   const updateAdmin = await openApp('admin')
-  act(() => button('Ativar alertas sonoros').click())
   await updateAdmin(old)
   await updateAdmin()
   expect(await updateAdmin(old)).toBe(0)
@@ -409,4 +407,56 @@ test('som bloqueado na loja mostra aviso com botão; liberado, o aviso some', as
   vi.mocked(useSoundBlocked).mockReturnValue(false)
   await act(async () => root.render(<MemoryRouter key="de-novo"><App /></MemoryRouter>))
   expect(button('Ativar som')).toBeUndefined()
+})
+
+test('som e notificação aparecem ao lado de Sair em todas as telas', async () => {
+  vi.mocked(api.listUsers).mockResolvedValue([])
+  vi.mocked(api.listHistory).mockResolvedValue({ rows: [], hasMore: false })
+  await openApp('admin')
+  for (const page of ['Estoque', 'Pedir', 'Histórico', 'Aparelhos']) {
+    await act(async () => [...document.querySelectorAll('nav a')].find((a) => a.textContent === page)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+    const header = document.querySelector('header')!
+    expect(button('Som ligado', header)).toBeDefined()
+    expect(button('Notificação desligada', header)).toBeDefined()
+  }
+})
+
+test('som desligado no cabeçalho: pedido novo não toca; ligado de novo, faz o som de teste e volta a tocar', async () => {
+  const update = await openApp('estoquista')
+  act(() => button('Som ligado').click())
+  expect(playAlert).not.toHaveBeenCalled()
+  expect(await update(request('a', 'Trena'))).toBe(0)
+  act(() => button('Som desligado').click())
+  expect(playAlert).toHaveBeenCalledTimes(1)
+  expect(await update(request('a', 'Trena'), request('b', 'Luva'))).toBe(1)
+})
+
+test('som bloqueado: o cabeçalho e a faixa dizem, também no estoque; o toque no cabeçalho não desliga', async () => {
+  vi.mocked(useSoundBlocked).mockReturnValue(true)
+  await openApp('estoquista')
+  expect(document.body.textContent).toContain('O navegador bloqueou o som dos avisos.')
+  act(() => button('Som bloqueado').click())
+  expect(unlockSound).toHaveBeenCalled()
+  expect(button('Som bloqueado')).toBeDefined()
+  expect(button('Som desligado')).toBeUndefined()
+})
+
+test('notificação: explica o que fazer no iPhone, mostra a falha e é desligada ao sair', async () => {
+  const toggle = vi.fn(async () => 'instalar' as PushState)
+  vi.mocked(usePush).mockReturnValue({ state: 'instalar', busy: false, toggle })
+  await openApp('vendedor')
+  await act(async () => button('Notificação desligada').click())
+  expect(document.body.textContent).toContain('Adicionar à Tela de Início')
+
+  toggle.mockRejectedValueOnce(new Error('Sem conexão'))
+  await act(async () => button('Notificação desligada').click())
+  expect(document.body.textContent).toContain('A notificação não mudou. Sem conexão')
+
+  // Falha ao desligar a notificação não prende a pessoa na conta.
+  Object.assign(api, { signOut: vi.fn(async () => {}) })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(disconnectPush).mockRejectedValueOnce(new Error('falhou'))
+  await act(async () => button('Sair').click())
+  expect(disconnectPush).toHaveBeenCalledTimes(1)
+  expect(api.signOut).toHaveBeenCalledTimes(1)
 })
