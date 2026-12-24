@@ -71,7 +71,7 @@ O script para se houver no projeto alguma conta que não seja do teste. Depois a
 
 1. Aplique as migrations: `npx supabase login`, `npx supabase link` e `npx supabase db push --remote`.
 2. Desligue o cadastro público: `npx supabase config push`.
-3. Publique as funções: `npx supabase functions deploy admin-users push --use-api`. A `push` envia as notificações e cria a própria chave na primeira vez. Publique o banco e as funções antes do site.
+3. Publique as funções: `npx supabase functions deploy admin-users push --use-api`. A `push` envia as notificações e cria a própria chave na primeira vez, no banco, onde só ela lê. Para guardar a chave fora do banco, crie antes o segredo `PUSH_KEY`, com a chave JWK P-256 em base64. Publique o banco e as funções antes do site.
 4. Crie o primeiro administrador. No painel, em Authentication, adicione o usuário `gerencia@aparelho.internal` já confirmado. Depois rode no editor SQL:
 
    ```sql

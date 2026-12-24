@@ -971,7 +971,7 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
 
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, host, resolve))
   const url = `http://${host}:${(server.address() as AddressInfo).port}`
-  const env = { SUPABASE_URL: url, SUPABASE_SECRET_KEYS: JSON.stringify({ default: secretKey }) }
+  const env: Record<string, string> = { SUPABASE_URL: url, SUPABASE_SECRET_KEYS: JSON.stringify({ default: secretKey }) }
   const handlers: Record<string, Handler> = { 'admin-users': await loadFunction('admin-users', env), push: await loadFunction('push', env) }
 
   async function close() {
@@ -983,5 +983,5 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
     await db.close()
   }
 
-  return { url, publishableKey, secretKey, close }
+  return { url, publishableKey, secretKey, env, close }
 }

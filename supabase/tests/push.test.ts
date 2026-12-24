@@ -133,6 +133,16 @@ test('a chave é uma só, não vaza para os aparelhos, e assina o envio', async 
   expect(JSON.parse(atob(claims)).aud).toBe('https://fcm.googleapis.com')
 })
 
+test('com o segredo PUSH_KEY no projeto, vale ele, e não a chave do banco', async () => {
+  const jwk = await createKey()
+  const before = (await call('loja', { action: 'key' })).key
+  server.env.PUSH_KEY = btoa(JSON.stringify(jwk))
+  const withSecret = (await call('loja', { action: 'key' })).key
+  delete server.env.PUSH_KEY
+  expect(withSecret).toBe(publicKeyOf(jwk))
+  expect(withSecret).not.toBe(before)
+})
+
 test('aparelho que desligou some da lista; falha passageira do serviço não o apaga', async () => {
   const count = async () => (await root.from('push_subscriptions').select('endpoint')).data!.length
   answer = 500

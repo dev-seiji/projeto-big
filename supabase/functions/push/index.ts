@@ -14,7 +14,10 @@ const db = createClient(url, secretKey, { auth: { persistSession: false, autoRef
 // O endereço vem do aparelho. Sem esta lista, a função poderia ser usada para chamar qualquer site.
 const SERVICES = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[\w-]+(\.[\w-]+)*\.(push\.apple\.com|notify\.windows\.com))\//
 
+/** Com o segredo PUSH_KEY (a chave JWK em base64) no projeto, vale ele. Sem ele, a função cria a chave e guarda no banco. */
 async function appKey(): Promise<JsonWebKey> {
+  const secret = Deno.env.get('PUSH_KEY')
+  if (secret) return JSON.parse(atob(secret))
   const read = async () => {
     const { data, error } = await db.from('push_keys').select('jwk').maybeSingle()
     if (error) throw error
