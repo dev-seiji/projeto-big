@@ -7,7 +7,7 @@ import type { Profile, ReplenishmentRequest } from '@/lib/types'
 import { useRequests } from '@/lib/useRequests'
 import { Photo } from '@/components/request'
 import { compressPhoto } from '@/lib/photo'
-import { playAlert, resumeSound, unlockSound, useSoundBlocked } from '@/lib/sound'
+import { playAlert, unlockSound, useSoundBlocked, wakeSound } from '@/lib/sound'
 import { MemoryRouter } from 'react-router'
 import { App } from '../App'
 import { Admin } from './Admin'
@@ -17,7 +17,7 @@ import { Solicitar } from './Solicitar'
 
 vi.mock('@/lib/api', () => ({ isDemo: false, api: { cancelRequest: vi.fn(), updateStatus: vi.fn(), photoSrc: vi.fn(), createRequest: vi.fn(), listUsers: vi.fn(), listHistory: vi.fn(), createUser: vi.fn(), currentProfile: vi.fn(), onSessionChange: vi.fn(() => () => {}), setUserActive: vi.fn(), listRequests: vi.fn(), subscribe: vi.fn(() => () => {}) } }))
 vi.mock('@/lib/photo', () => ({ compressPhoto: vi.fn() }))
-vi.mock('@/lib/sound', () => ({ playAlert: vi.fn(), resumeSound: vi.fn(), unlockSound: vi.fn(), useSoundBlocked: vi.fn() }))
+vi.mock('@/lib/sound', () => ({ playAlert: vi.fn(), wakeSound: vi.fn(), unlockSound: vi.fn(), useSoundBlocked: vi.fn() }))
 
 const request = (id: string, item: string) =>
   ({
@@ -385,10 +385,10 @@ test('o som volta ao mostrar a página, não ao esconder; e o teclado também o 
   await openApp('vendedor')
   const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
   document.dispatchEvent(new Event('visibilitychange'))
-  expect(resumeSound).not.toHaveBeenCalled()
+  expect(wakeSound).not.toHaveBeenCalled()
   visible.mockReturnValue('visible')
   document.dispatchEvent(new Event('visibilitychange'))
-  expect(resumeSound).toHaveBeenCalledTimes(1)
+  expect(wakeSound).toHaveBeenCalledTimes(1)
   visible.mockRestore()
   expect(unlockSound).not.toHaveBeenCalled()
   // Na captura: vale mesmo se um campo segurar a tecla.

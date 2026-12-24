@@ -3,7 +3,7 @@ import { Navigate, NavLink, Route, Routes } from 'react-router'
 import { Button } from './components/ui/button'
 import { api, isDemo } from './lib/api'
 import { ownOutOfStock } from './lib/requests'
-import { resumeSound, unlockSound, useSoundBlocked } from './lib/sound'
+import { unlockSound, useSoundBlocked, wakeSound } from './lib/sound'
 import type { Profile, Role } from './lib/types'
 import { useNewRequestAlert, useRequests } from './lib/useRequests'
 import { Admin } from './pages/Admin'
@@ -33,7 +33,7 @@ export function App() {
   // Vale desde o toque em Entrar. O celular pode suspender o som com a tela apagada, e às vezes só um toque o traz de volta.
   // Na captura, para o som já estar liberado quando o botão tocado for tratado.
   useEffect(() => {
-    const onVisible = () => document.visibilityState === 'visible' && resumeSound()
+    const onVisible = () => document.visibilityState === 'visible' && wakeSound()
     addEventListener('click', unlockSound, true)
     addEventListener('keydown', unlockSound, true)
     document.addEventListener('visibilitychange', onVisible)
