@@ -28,12 +28,25 @@ export function useRequests() {
 
   useEffect(() => {
     void reload()
-    const unsubscribe = api.subscribe(() => void reload(), setLive)
+    // A primeira mudança busca na hora; as que vêm coladas viram uma busca só. Uma por mudança derrubaria a rede do aparelho.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let more = false
+    const onChange = () => {
+      if (timer) return void (more = true)
+      void reload()
+      timer = setTimeout(() => {
+        timer = undefined
+        if (more) onChange()
+      }, 300)
+      more = false
+    }
+    const unsubscribe = api.subscribe(onChange, setLive)
     // O celular corta a conexão com a tela apagada.
     const onVisible = () => document.visibilityState === 'visible' && void reload()
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       unsubscribe()
+      clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])

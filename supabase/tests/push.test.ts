@@ -59,6 +59,11 @@ const keys = async () => ({
   p256dh: toBase64Url(new Uint8Array((await crypto.subtle.exportKey('raw', ((await crypto.subtle.generateKey(EC, true, ['deriveBits'])) as CryptoKeyPair).publicKey))) as Bytes),
   auth: toBase64Url(crypto.getRandomValues(new Uint8Array(16))),
 })
+/** Como se todos tivessem confirmado há uma hora. */
+const age = async () => {
+  const { error } = await root.from('push_subscriptions').update({ created_at: new Date(Date.now() - 3_600_000).toISOString() }).in('endpoint', Object.keys(clients).map((name) => service + name))
+  if (error) throw error
+}
 const received = () => sent.splice(0).map((s) => s.endpoint.replace(service, '')).sort()
 
 async function newRequest(who: string) {
@@ -154,10 +159,14 @@ test('aparelho que desligou some da lista; falha passageira do serviço não o a
   answer = 500
   expect(await call('loja', { action: 'notify', id: await newRequest('loja') })).toEqual({ sent: 0 })
   expect(await count()).toBe(4)
+  // Confirmada há pouco: o serviço pode estar negando só por instantes.
   answer = 410
   await call('loja', { action: 'notify', id: await newRequest('loja') })
+  expect(await count()).toBe(4)
+  await age()
+  await call('loja', { action: 'notify', id: await newRequest('loja') })
   expect(await count()).toBe(2)
-}, 15_000)
+}, 40_000)
 
 test('o mesmo navegador em outra conta passa a receber só os avisos dela', async () => {
   await call('loja2', { action: 'subscribe', endpoint: service + 'estoque', ...(await keys()) })
@@ -240,16 +249,17 @@ test('o aparelho renova as chaves enquanto o serviço nega as antigas: a inscri�
   const notified = call('loja', { action: 'notify', id })
   await vi.waitFor(() => expect(sent).toHaveLength(2))
   await call('estoque', { action: 'subscribe', endpoint: service + 'estoque', ...(await keys()) })
+  await age()
   expect(await notified).toEqual({ sent: 0 })
   expect(await devices()).toEqual(['estoque', 'loja', 'loja2'])
-}, 15_000)
+}, 20_000)
 
-test('o serviço nega uma vez e aceita segundos depois: o aparelho continua inscrito', async () => {
+test('o serviço nega por alguns segundos e depois aceita: o aviso chega e o aparelho continua inscrito', async () => {
   const id = await newRequest('loja')
   answer = 404
   const notified = call('loja', { action: 'notify', id })
-  await vi.waitFor(() => expect(sent).toHaveLength(2))
+  await vi.waitFor(() => expect(sent).toHaveLength(4), 10_000)
   answer = 201
   expect(await notified).toEqual({ sent: 2 })
   expect(await devices()).toEqual(['estoque', 'gerencia', 'loja', 'loja2'])
-}, 15_000)
+}, 20_000)

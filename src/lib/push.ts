@@ -69,7 +69,11 @@ async function cancel() {
   const subscription = await registration.pushManager?.getSubscription()
   if (!subscription) return
   // No servidor também: se o app fechar antes de o navegador terminar, os avisos param do mesmo jeito.
-  await Promise.all([subscription.unsubscribe(), api.removePush(subscription.endpoint).catch(console.error)])
+  const results = await Promise.allSettled([subscription.unsubscribe(), api.removePush(subscription.endpoint)])
+  const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []))
+  failures.forEach((error) => console.error(error))
+  // Um dos dois já basta para os avisos pararem.
+  if (failures.length === 2) throw failures[0]
 }
 
 /** Sem conta aberta, este aparelho para de receber os avisos dela. */

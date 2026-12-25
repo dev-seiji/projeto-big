@@ -162,6 +162,29 @@ test('lista que falhou é buscada de novo sozinha, e a que deu certo é conferid
   }
 })
 
+test('muitas mudanças juntas: busca na hora e mais uma no fim, e nenhuma depois que a tela fecha', async () => {
+  vi.useFakeTimers()
+  try {
+    let change = () => {}
+    vi.mocked(api.subscribe).mockImplementation((onChange) => ((change = onChange), () => {}))
+    vi.mocked(api.listRequests).mockResolvedValue([])
+    const List = () => (useRequests(), null)
+    await act(async () => root.render(<List />))
+    const calls = vi.mocked(api.listRequests).mock.calls.length
+    await act(async () => change())
+    expect(api.listRequests).toHaveBeenCalledTimes(calls + 1)
+    for (let i = 0; i < 200; i++) change()
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(api.listRequests).toHaveBeenCalledTimes(calls + 2)
+    await act(async () => (change(), change()))
+    act(() => root.render(null))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(api.listRequests).toHaveBeenCalledTimes(calls + 3)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('falha ao avisar "Acabou" mantém a janela e a observação', async () => {
   const answers = pending(api.updateStatus)
   show(<Estoque canCancel={false} feed={feed(request('a', 'Trena'))} />)
@@ -290,7 +313,8 @@ async function openApp(role: Profile['role'], ...first: ReplenishmentRequest[]) 
   return async (...list: ReplenishmentRequest[]) => {
     vi.mocked(playAlert).mockClear()
     vi.mocked(api.listRequests).mockResolvedValue(list)
-    await act(async () => changed())
+    // Cada troca é separada da anterior: as coladas viram uma busca só.
+    await act(async () => (changed(), await new Promise((done) => setTimeout(done, 310))))
     return vi.mocked(playAlert).mock.calls.length
   }
 }

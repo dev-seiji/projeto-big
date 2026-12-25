@@ -235,6 +235,23 @@ test('desligar tira o aparelho do servidor, e sem internet ainda cancela no nave
   expect(subscription).toBeNull()
 })
 
+test('desligar: basta o navegador ou o servidor conseguir; se os dois falharem, continua ligada e avisa', async () => {
+  permission.permission = 'granted'
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  subscription = { ...device, unsubscribe: async () => Promise.reject(new Error('falhou')) }
+  await open()
+  await act(() => push.toggle())
+  expect(push.state).toBe('desligada')
+
+  await act(() => push.toggle())
+  expect(push.state).toBe('ligada')
+  vi.mocked(api.removePush).mockRejectedValueOnce(new Error('Sem conexão'))
+  let failure = ''
+  await act(() => push.toggle().catch((e: Error) => void (failure = e.message)))
+  expect(failure).toBe('falhou')
+  expect(push.state).toBe('ligada')
+})
+
 test('desligada enquanto a volta para o app ainda conferia: não religa sozinha', async () => {
   permission.permission = 'granted'
   await open()

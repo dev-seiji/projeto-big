@@ -109,14 +109,16 @@ async function notify(callerId: string, { id }: Record<string, unknown>) {
       const attempt = () => send(device, message, jwk, url).catch((error) => (console.error('envio', error.message), 0))
       const gone = (status: number) => status === 404 || status === 410
       let status = await attempt()
-      // O serviço do Google às vezes nega uma inscrição recém-criada e a aceita segundos depois.
-      if (gone(status)) {
-        await new Promise((done) => setTimeout(done, 5000))
+      // O serviço do Google às vezes nega uma inscrição recém-criada e a aceita segundos depois. O app espera até 20 s.
+      for (const wait of [5000, 8000]) {
+        if (!gone(status)) break
+        await new Promise((done) => setTimeout(done, wait))
         status = await attempt()
       }
-      // Negou duas vezes: o aparelho desligou as notificações ou apagou o app.
+      // Continua negando: o aparelho desligou as notificações ou apagou o app. A confirmada há pouco pode ser só demora do serviço.
       // Com as chaves: se ele renovou a inscrição nesse meio-tempo, a nova fica.
-      if (gone(status)) await db.from('push_subscriptions').delete().match({ ...device })
+      const recent = new Date(Date.now() - 600_000).toISOString()
+      if (gone(status)) await db.from('push_subscriptions').delete().match({ ...device }).lt('created_at', recent)
       else if (status < 200 || status > 299) console.error('serviço de notificação respondeu', status)
       return status >= 200 && status <= 299
     }),
