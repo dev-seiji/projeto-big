@@ -13,7 +13,8 @@ self.addEventListener('push', (event) => {
       if (open && !safari) return
       // Desligada ou fora da conta com o aviso a caminho.
       if (!safari && !(await self.registration.pushManager.getSubscription())) return
-      await self.registration.showNotification(title, { body, tag, icon: '/icons/icon-192.png', data: { url } })
+      // renotify: o segundo "Acabou" do mesmo pedido troca o primeiro e avisa de novo.
+      await self.registration.showNotification(title, { body, tag, renotify: true, icon: '/icons/icon-192.png', data: { url } })
     })(),
   )
 })

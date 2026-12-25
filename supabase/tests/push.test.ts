@@ -142,6 +142,17 @@ test('repetir a chamada não repete o aviso; uma falta nova avisa de novo', asyn
   expect(received()).toEqual(['loja', 'loja'])
 })
 
+test('o banco falha antes do envio: a nova tentativa ainda avisa', async () => {
+  const id = await newRequest('loja')
+  const current = globalThis.fetch
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    /push_subscriptions\?select=endpoint/.test(String(input)) ? Promise.resolve(Response.json({ message: 'falha' }, { status: 500 })) : current(input, init))
+  const failed = await call('loja', { action: 'notify', id })
+  vi.stubGlobal('fetch', current)
+  expect(failed).toBe(500)
+  expect(await call('loja', { action: 'notify', id })).toEqual({ sent: 2 })
+})
+
 test('a chave é uma só, não vaza para os aparelhos, e assina o envio', async () => {
   const [a, b] = await Promise.all([call('loja', { action: 'key' }), call('estoque', { action: 'key' })])
   expect(a.key).toBe(b.key)

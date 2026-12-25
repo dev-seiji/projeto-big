@@ -420,6 +420,8 @@ test.each([
   onPush({ data: { json: () => ({ title: 'Novo pedido' }) }, waitUntil: (work: Promise<void>) => (done = work) })
   await done
   expect(showNotification).toHaveBeenCalledTimes(shown)
+  // A segunda falta do mesmo pedido troca o aviso que ficou na bandeja: sem isto, trocaria em silêncio.
+  if (shown) expect(showNotification.mock.lastCall![1]).toMatchObject({ renotify: true })
 })
 
 test('a versão nova do sw.js vale já, sem esperar fechar todas as abas', () => {

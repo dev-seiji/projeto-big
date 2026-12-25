@@ -86,10 +86,6 @@ async function notify(callerId: string, { id }: Record<string, unknown>) {
     .limit(1)
     .single()
   if (log.error) throw log.error
-  // Um aviso por mudança: sem isto, repetir a chamada encheria os aparelhos de avisos.
-  const first = await db.from('push_notices').insert({ log_id: log.data.id })
-  if (first.error?.code === '23505') return reply(200, { sent: 0 })
-  if (first.error) throw first.error
 
   const profiles = db.from('profiles').select('id').eq('active', true).neq('id', callerId)
   const people = await (isNew ? profiles.in('role', ['estoquista', 'admin']) : profiles.eq('id', request.requested_by))
@@ -118,6 +114,10 @@ async function notify(callerId: string, { id }: Record<string, unknown>) {
         },
   )
   const jwk = await appKey()
+  // Um aviso por mudança: sem isto, repetir a chamada encheria os aparelhos de avisos. Só na hora de enviar: se o banco falhar antes, dá para tentar de novo.
+  const first = await db.from('push_notices').insert({ log_id: log.data.id })
+  if (first.error?.code === '23505') return reply(200, { sent: 0 })
+  if (first.error) throw first.error
   const results = await Promise.all(
     (devices.data as Subscription[]).map(async (device) => {
       const attempt = () => send(device, message, jwk, url).catch((error) => (console.error('envio', error.message), 0))
