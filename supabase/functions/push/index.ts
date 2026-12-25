@@ -113,6 +113,9 @@ async function notify(callerId: string, { id }: Record<string, unknown>) {
       for (const wait of [5000, 8000]) {
         if (!gone(status)) break
         await new Promise((done) => setTimeout(done, wait))
+        // Quem saiu ou foi desativado durante a espera não recebe mais.
+        const still = await db.from('push_subscriptions').select('endpoint').match({ ...device }).maybeSingle()
+        if (!still.error && !still.data) return false
         status = await attempt()
       }
       // Continua negando: o aparelho desligou as notificações ou apagou o app. A confirmada há pouco pode ser só demora do serviço.

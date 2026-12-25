@@ -254,6 +254,17 @@ test('o aparelho renova as chaves enquanto o serviço nega as antigas: a inscri�
   expect(await devices()).toEqual(['estoque', 'loja', 'loja2'])
 }, 20_000)
 
+test('quem sai enquanto o serviço nega não recebe a nova tentativa', async () => {
+  const id = await newRequest('loja')
+  answer = 410
+  const notified = call('loja', { action: 'notify', id })
+  await vi.waitFor(() => expect(sent).toHaveLength(2))
+  await call('estoque', { action: 'unsubscribe', endpoint: service + 'estoque' })
+  answer = 201
+  expect(await notified).toEqual({ sent: 1 })
+  expect(received()).toEqual(['estoque', 'gerencia', 'gerencia'])
+}, 20_000)
+
 test('o serviço nega por alguns segundos e depois aceita: o aviso chega e o aparelho continua inscrito', async () => {
   const id = await newRequest('loja')
   answer = 404

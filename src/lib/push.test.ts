@@ -146,6 +146,35 @@ test('voltas seguidas: uma conferência por vez; se ela falhar, tenta mais uma',
   expect(push.state).toBe('ligada')
 })
 
+test('conferência que falhou se repete sozinha após 30 s, e para quando a tela fecha', async () => {
+  permission.permission = 'granted'
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.useFakeTimers()
+  try {
+    vi.mocked(api.savePush).mockRejectedValueOnce(new Error('Sem conexão'))
+    await open()
+    expect(push.state).toBe('desligada')
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(push.state).toBe('ligada')
+    await act(() => vi.advanceTimersByTimeAsync(90_000))
+    expect(api.savePush).toHaveBeenCalledTimes(2)
+
+    // Falha antes de sair, e outra que só chega depois.
+    let fail = () => {}
+    vi.mocked(api.savePush).mockRejectedValueOnce(new Error('Sem conexão'))
+    await back()
+    vi.mocked(api.savePush).mockReturnValueOnce(new Promise((_, no) => (fail = () => no(new Error('Sem conexão')))))
+    await back()
+    act(() => root.unmount())
+    fail()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(api.savePush).toHaveBeenCalledTimes(4)
+  } finally {
+    vi.useRealTimers()
+    root = createRoot(document.createElement('div'))
+  }
+})
+
 test('voltas seguidas com a conferência dando certo: não repete', async () => {
   permission.permission = 'granted'
   await open()

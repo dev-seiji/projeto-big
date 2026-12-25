@@ -116,7 +116,10 @@ export function usePush() {
     // Confirma de novo toda vez: o navegador ou o servidor pode ter perdido a inscrição, e o topo só diz ligada com a resposta do servidor.
     let checking = false
     let again = false
+    let closed = false
+    let retry: ReturnType<typeof setTimeout> | undefined
     const refresh = async () => {
+      clearTimeout(retry)
       if (!ready()) return setState(check())
       // Uma conferência por vez.
       if (checking) return void (again = true)
@@ -133,7 +136,10 @@ export function usePush() {
       // Pode ter sido desligada ou bloqueada enquanto o servidor respondia.
       setState(!failed && ready() ? 'ligada' : check())
       // A internet pode ter voltado no meio da conferência que falhou.
-      if (failed && again) await refresh()
+      if (closed || !failed) return
+      if (again) await refresh()
+      // A gravação pode ter chegado e só a resposta se perdido: não fica "desligada" até alguém voltar para a tela.
+      else retry = setTimeout(() => void refresh(), 30_000)
     }
     setBusy(true)
     // Só a abertura mostra "aguarde": na volta, o botão continua livre para desligar.
@@ -143,7 +149,8 @@ export function usePush() {
     document.addEventListener('visibilitychange', onVisible)
     addEventListener('online', onVisible)
     return () => {
-      again = false
+      closed = true
+      clearTimeout(retry)
       document.removeEventListener('visibilitychange', onVisible)
       removeEventListener('online', onVisible)
     }
