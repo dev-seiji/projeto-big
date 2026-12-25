@@ -21,7 +21,7 @@ type Row = Record<string, unknown>
 async function run(role: string, uid: string | null, sql: string): Promise<Row[]> {
   await db.exec('savepoint cmd')
   try {
-    await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(uid ? { sub: uid } : {})])
+    await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(uid ? { sub: uid, session_id: uid } : {})])
     await db.exec(`set local role ${role}`)
     const { rows } = await db.query<Row>(sql)
     await db.exec('reset role')
@@ -54,6 +54,8 @@ beforeAll(async () => {
       ('${EST}', 'Estoque 1', 'estoque-1', 'estoquista', true),
       ('${ADM}', 'Admin', 'admin', 'admin', true),
       ('${OFF}', 'Antigo', 'antigo', 'admin', false);
+    -- Uma sessão por conta, com o mesmo id dela.
+    insert into auth.sessions (id, user_id) select id, id from auth.users;
   `)
 }, 60_000)
 
@@ -381,6 +383,8 @@ describe('perfis e tempo real', () => {
 })
 
 describe('sessões e aparelhos com notificação', () => {
+  beforeEach(() => root('delete from auth.sessions'))
+
   const session = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`
   const login = (uid: string, n: number) => root(`insert into auth.sessions (id, user_id) values ('${session(n)}', '${uid}')`)
   /** Como a função push grava. O número maior é o mais novo. */
@@ -394,6 +398,18 @@ describe('sessões e aparelhos com notificação', () => {
     )
   const endpoints = async (uid: string) =>
     (await root(`select endpoint from push_subscriptions where profile_id = '${uid}'`)).map((row) => Number(row.endpoint)).sort((a, b) => a - b)
+
+  it('acesso de sessão encerrada não volta a valer quando a conta é reativada', async () => {
+    await login(V1, 1)
+    const read = (claims: object) =>
+      root(`select set_config('request.jwt.claims', '${JSON.stringify({ sub: V1, ...claims })}', true)`).then(() => root('select private.active_role() as role'))
+    expect(await read({ session_id: session(1) })).toEqual([{ role: 'vendedor' }])
+    for (const active of [false, true]) await run('service_role', null, `update profiles set active = ${active} where id = '${V1}'`)
+    expect(await read({ session_id: session(1) })).toEqual([{ role: null }])
+    expect(await read({})).toEqual([{ role: null }])
+    await login(V1, 2)
+    expect(await read({ session_id: session(2) })).toEqual([{ role: 'vendedor' }])
+  })
 
   it('a sessão que termina leva só a própria inscrição', async () => {
     await login(V1, 1)

@@ -96,7 +96,7 @@ Este repositório guarda só código genérico e dados fictícios.
 - Cada conta tem no máximo 100 pedidos pendentes e faz no máximo 100 por hora. No limite, o banco recusa o próximo e a tela diz o motivo.
 - Cada pedido novo e cada "Acabou" avisa uma vez só, mesmo que a função `push` seja chamada de novo.
 - Cada conta tem no máximo 10 aparelhos com notificação. O 11º tira o que está há mais tempo sem abrir o app.
-- Sair, trocar a senha pelo painel do Supabase, desativar ou reativar o aparelho encerra a sessão e para as notificações dela. Uma inscrição feita antes desta regra só passa a segui-la quando o app for aberto de novo.
+- Sair, trocar a senha pelo painel do Supabase, desativar ou reativar o aparelho encerra a sessão e para as notificações dela. O acesso já aberto nela também para de valer na hora. Uma inscrição feita antes desta regra só passa a segui-la quando o app for aberto de novo.
 - A notificação do sistema é ligada em cada aparelho, no topo da tela. No iPhone ela só existe pelo ícone da Tela de Início (iOS 16.4 ou mais novo). Ela é um reforço: se a internet cair logo depois de enviar o pedido, pode não sair, mas o pedido está gravado e aparece na lista.
 - Depois de abrir ou recarregar a página, o som só toca após o primeiro toque na tela. É regra dos navegadores. Enquanto isso, a tela mostra um aviso com o botão "Ativar som". O alerta que chega nesse intervalo aparece na tela, mas não toca depois.
 - Um app que fica aberto continua na versão antiga até ser recarregado.

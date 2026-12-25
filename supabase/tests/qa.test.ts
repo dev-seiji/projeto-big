@@ -536,6 +536,9 @@ describe('desativar aparelho', () => {
     expect((await raw.from('replenishment_requests').select('id')).data).toEqual([])
     expect((await raw.from('replenishment_requests').insert({ item_description: 'Item', requested_qty: 1 })).error?.code).toBe(DENIED)
     expect((await raw.auth.refreshSession()).error).not.toBeNull()
+    // Quem erra a senha não descobre que a conta está desativada.
+    const guess = await raw.auth.signInWithPassword({ email: `${username}@aparelho.internal`, password: 'senha-errada' })
+    expect(guess.error?.code).toBe('invalid_credentials')
     await api.listRequests()
     await vi.waitFor(() => expect(onSession).toHaveBeenLastCalledWith(null))
     await expect(newApi().signIn(username, password)).rejects.toThrow('desativado')

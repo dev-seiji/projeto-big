@@ -8,6 +8,8 @@ self.addEventListener('push', (event) => {
       // Com o app na tela, o som e a lista já avisam. O Safari exige mostrar sempre, senão corta as notificações.
       const safari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent)
       if (open && !safari) return
+      // Desligada ou fora da conta com o aviso a caminho.
+      if (!safari && !(await self.registration.pushManager.getSubscription())) return
       await self.registration.showNotification(title, { body, tag, icon: '/icons/icon-192.png', data: { url } })
     })(),
   )

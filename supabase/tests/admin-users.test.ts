@@ -115,13 +115,12 @@ it('apaga do Auth se o perfil falhar, sem vazar o erro', async () => {
   expect(auth.admin.deleteUser).toHaveBeenCalledWith(OTHER)
 })
 
-it('desativa e bane; reativa e desbane', async () => {
+it('desativa e reativa só pelo perfil: o bloqueio do Auth diria a qualquer um que a conta existe', async () => {
   expect(await call({ action: 'set-active', id: OTHER, active: false })).toEqual([200, { ok: true }])
   expect(update).toHaveBeenLastCalledWith({ active: false })
-  expect(auth.admin.updateUserById).toHaveBeenLastCalledWith(OTHER, { ban_duration: '876000h' })
   expect(await call({ action: 'set-active', id: OTHER, active: true })).toEqual([200, { ok: true }])
   expect(update).toHaveBeenLastCalledWith({ active: true })
-  expect(auth.admin.updateUserById).toHaveBeenLastCalledWith(OTHER, { ban_duration: 'none' })
+  expect(auth.admin.updateUserById).not.toHaveBeenCalled()
 })
 
 it('o admin não desativa a si próprio', async () => {

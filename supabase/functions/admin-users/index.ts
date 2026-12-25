@@ -64,20 +64,10 @@ async function setActive(callerId: string, { id, active }: Record<string, unknow
   }
   if (id.toLowerCase() === callerId && !active) return fail(400, 'Você não pode desativar a própria conta.')
 
-  const setProfile = async () => {
-    const { data, error } = await admin.from('profiles').update({ active }).eq('id', id).select('id').maybeSingle()
-    if (error) return internalError('atualizar perfil', error)
-    return data ? null : fail(404, 'Aparelho não encontrado.')
-  }
-  const setBan = async () => {
-    const { error } = await admin.auth.admin.updateUserById(id, { ban_duration: active ? 'none' : '876000h' })
-    if (error?.code === 'user_not_found') return fail(404, 'Aparelho não encontrado.')
-    return error ? internalError('atualizar bloqueio no Auth', error) : null
-  }
-
-  // O perfil é o que libera o acesso: sai primeiro ao desativar e volta por último ao reativar.
-  const [first, second] = active ? [setBan, setProfile] : [setProfile, setBan]
-  return (await first()) ?? (await second()) ?? reply(200, { ok: true })
+  // O perfil libera o acesso, e o banco encerra as sessões. Bloquear no Auth contaria a quem erra a senha que a conta está desativada.
+  const { data, error } = await admin.from('profiles').update({ active }).eq('id', id).select('id').maybeSingle()
+  if (error) return internalError('atualizar perfil', error)
+  return data ? reply(200, { ok: true }) : fail(404, 'Aparelho não encontrado.')
 }
 
 async function handle(req: Request) {

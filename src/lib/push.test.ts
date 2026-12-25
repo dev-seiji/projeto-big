@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
 import { act, createElement, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -399,4 +400,24 @@ test('iPhone fora do ícone: manda instalar; outro navegador sem suporte: diz qu
   await open()
   expect(push.state).toBe('instalar')
   await disconnectPush()
+})
+
+test.each([
+  ['ligada', 'Chrome', device, 1],
+  ['desligada com o aviso a caminho', 'Chrome', null, 0],
+  // O iPhone corta as notificações de quem recebe e não mostra.
+  ['desligada, no Safari', 'Safari', null, 1],
+])('o aviso que chega com a notificação %s', async (_, browser, current, shown) => {
+  const showNotification = vi.fn()
+  let onPush = (_event: object) => {}
+  const self = {
+    addEventListener: (type: string, listener: typeof onPush) => type === 'push' && (onPush = listener),
+    clients: { matchAll: async () => [] },
+    registration: { showNotification, pushManager: { getSubscription: async () => current } },
+  }
+  new Function('self', 'navigator', readFileSync('public/sw.js', 'utf8'))(self, { userAgent: `AppleWebKit ${browser}` })
+  let done
+  onPush({ data: { json: () => ({ title: 'Novo pedido' }) }, waitUntil: (work: Promise<void>) => (done = work) })
+  await done
+  expect(showNotification).toHaveBeenCalledTimes(shown)
 })
