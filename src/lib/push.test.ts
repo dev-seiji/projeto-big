@@ -312,6 +312,36 @@ test('navegador que nunca responde: o botão volta e diz o que houve', async () 
   expect(push.state).toBe('ligada')
 })
 
+test('gravação que termina depois dos 60 s não apaga a da tentativa seguinte', async () => {
+  await open()
+  vi.useFakeTimers()
+  let answer = () => {}
+  vi.mocked(api.savePush).mockReturnValueOnce(new Promise((ok) => (answer = ok)))
+  const wait = push.toggle().catch(() => {})
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  await wait
+  vi.useRealTimers()
+  await act(() => push.toggle())
+  await act(async () => answer())
+  expect(push.state).toBe('ligada')
+  expect(api.removePush).not.toHaveBeenCalled()
+})
+
+test('sair com o navegador travado: a limpeza atrasada não cancela a conta que entrou depois', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  let answer = () => {}
+  pushManager.getSubscription.mockReturnValueOnce(new Promise((ok) => (answer = () => ok(null))))
+  void disconnectPush()
+  await vi.advanceTimersByTimeAsync(60_000)
+  vi.useRealTimers()
+  permission.permission = 'granted'
+  await open()
+  expect(push.state).toBe('ligada')
+  await act(async () => answer())
+  expect(subscription).not.toBeNull()
+})
+
 test('iPhone fora do ícone: manda instalar; outro navegador sem suporte: diz que não tem', async () => {
   vi.stubGlobal('PushManager', undefined)
   Reflect.deleteProperty(window, 'PushManager')

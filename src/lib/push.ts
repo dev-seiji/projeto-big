@@ -30,9 +30,9 @@ function next(action: () => Promise<void>) {
 /** Quantas vezes já se mandou desligar: quem começou a ligar antes disso para no meio. */
 let stops = 0
 
-async function link(off: () => boolean) {
+async function link(before: number, late: () => boolean) {
   const stopIfOff = () => {
-    if (off()) throw new Error('A notificação foi desligada enquanto ligava.')
+    if (late() || stops !== before) throw new Error('A notificação foi desligada enquanto ligava.')
   }
   const key = await api.pushKey()
   await navigator.serviceWorker.register('/sw.js')
@@ -52,7 +52,7 @@ async function link(off: () => boolean) {
   const { endpoint, keys } = subscription.toJSON()
   await api.savePush({ endpoint: endpoint!, p256dh: keys!.p256dh, auth: keys!.auth })
   // Desligada com a gravação em trânsito: quem desligou já não acha a inscrição para apagar.
-  if (off()) await api.removePush(endpoint!).catch(console.error)
+  if (stops !== before) await api.removePush(endpoint!).catch(console.error)
   stopIfOff()
 }
 
@@ -78,7 +78,9 @@ export function disconnectPush() {
   // Já, fora da fila: um ligar preso na rede ruim não pode segurar o Sair.
   const now = cancel()
   // De novo na fila: o ligar em andamento pode ter acabado de criar uma inscrição. A conta seguinte só liga depois disto.
-  next(() => Promise.race([now.catch(() => {}).then(cancel), tooLong()])).catch(console.error)
+  let late = false
+  const again = () => now.catch(() => {}).then(() => (late ? undefined : cancel()))
+  next(() => Promise.race([again(), tooLong()]).finally(() => (late = true))).catch(console.error)
   return now
 }
 
@@ -100,7 +102,7 @@ export function usePush() {
     const before = stops
     let late = false
     // O limite fica dentro da fila: a próxima tentativa não espera por um navegador que travou.
-    await next(() => Promise.race([link(() => late || stops !== before), tooLong()]).finally(() => (late = true)))
+    await next(() => Promise.race([link(before, () => late), tooLong()]).finally(() => (late = true)))
     return 'ligada' as const
   }
 
