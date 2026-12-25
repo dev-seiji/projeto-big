@@ -421,3 +421,10 @@ test.each([
   await done
   expect(showNotification).toHaveBeenCalledTimes(shown)
 })
+
+test('a versão nova do sw.js vale já, sem esperar fechar todas as abas', () => {
+  const skipWaiting = vi.fn()
+  const self = { skipWaiting, addEventListener: (type: string, listener: () => void) => type === 'install' && listener() }
+  new Function('self', readFileSync('public/sw.js', 'utf8'))(self)
+  expect(skipWaiting).toHaveBeenCalledOnce()
+})

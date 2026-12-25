@@ -1,4 +1,7 @@
 // Só notificações. Não guarda páginas: o app sempre vem da internet, na versão mais nova.
+// Sem isto, quem já usa o app só receberia a versão nova na segunda vez que o abrisse.
+self.addEventListener('install', () => self.skipWaiting())
+
 self.addEventListener('push', (event) => {
   const { title, body, url, tag } = event.data.json()
   event.waitUntil(
