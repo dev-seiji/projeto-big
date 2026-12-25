@@ -93,7 +93,8 @@ Este repositório guarda só código genérico e dados fictícios.
 - Qualquer aparelho ativo consegue ler nome, usuário e perfil dos outros aparelhos.
 - Mudar só a observação do estoque direto pela API, sem mudar o status, não gera registro no histórico.
 - A tela carrega no máximo 1.000 pedidos em aberto, contando os que estão em falta. Acima disso os mais antigos só aparecem no histórico.
-- Cada conta tem no máximo 100 pedidos pendentes. No limite, o banco recusa o próximo até o estoque pegar algum ou a loja cancelar.
+- Cada conta tem no máximo 100 pedidos pendentes e faz no máximo 100 por hora. No limite, o banco recusa o próximo e a tela diz o motivo.
+- Cada pedido novo e cada "Acabou" avisa uma vez só, mesmo que a função `push` seja chamada de novo.
 - Cada conta tem no máximo 10 aparelhos com notificação. O 11º tira o que está há mais tempo sem abrir o app.
 - Sair, trocar a senha pelo painel do Supabase, desativar ou reativar o aparelho encerra a sessão e para as notificações dela. Uma inscrição feita antes desta regra só passa a segui-la quando o app for aberto de novo.
 - A notificação do sistema é ligada em cada aparelho, no topo da tela. No iPhone ela só existe pelo ícone da Tela de Início (iOS 16.4 ou mais novo). Ela é um reforço: se a internet cair logo depois de enviar o pedido, pode não sair, mas o pedido está gravado e aparece na lista.

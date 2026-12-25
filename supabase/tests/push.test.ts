@@ -128,10 +128,24 @@ test('quem não fez a ação não dispara aviso, e quem pede não avisa a si mes
   expect(received()).toEqual(['estoque'])
 })
 
+test('repetir a chamada não repete o aviso; uma falta nova avisa de novo', async () => {
+  const id = await newRequest('loja')
+  const all = await Promise.all(Array.from({ length: 5 }, () => call('loja', { action: 'notify', id })))
+  expect(all.map((result) => result.sent).sort()).toEqual([0, 0, 0, 0, 2])
+  received()
+  for (const status of ['sem_estoque', 'em_separacao', 'sem_estoque']) {
+    await clients.estoque.from('replenishment_requests').update({ status }).eq('id', id)
+    // Mudar só a observação não é uma falta nova.
+    await clients.estoque.from('replenishment_requests').update({ stock_notes: status }).eq('id', id)
+    for (let i = 0; i < 2; i++) await call('estoque', { action: 'notify', id })
+  }
+  expect(received()).toEqual(['loja', 'loja'])
+})
+
 test('a chave é uma só, não vaza para os aparelhos, e assina o envio', async () => {
   const [a, b] = await Promise.all([call('loja', { action: 'key' }), call('estoque', { action: 'key' })])
   expect(a.key).toBe(b.key)
-  for (const table of ['push_keys', 'push_subscriptions']) expect((await clients.gerencia.from(table).select('*')).error?.code).toBe('42501')
+  for (const table of ['push_keys', 'push_subscriptions', 'push_notices']) expect((await clients.gerencia.from(table).select('*')).error?.code).toBe('42501')
 
   await call('loja', { action: 'notify', id: await newRequest('loja') })
   const headers = sent[0].request.headers as Record<string, string>

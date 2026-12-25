@@ -77,6 +77,20 @@ async function notify(callerId: string, { id }: Record<string, unknown>) {
   const isOut = request?.status === 'sem_estoque' && request.assigned_to === callerId
   if (!request || !(isNew || isOut)) return reply(200, { sent: 0 })
 
+  const log = await db
+    .from('request_logs')
+    .select('id')
+    .eq('request_id', id)
+    .eq('to_status', request.status)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .single()
+  if (log.error) throw log.error
+  // Um aviso por mudança: sem isto, repetir a chamada encheria os aparelhos de avisos.
+  const first = await db.from('push_notices').insert({ log_id: log.data.id })
+  if (first.error?.code === '23505') return reply(200, { sent: 0 })
+  if (first.error) throw first.error
+
   const profiles = db.from('profiles').select('id').eq('active', true).neq('id', callerId)
   const people = await (isNew ? profiles.in('role', ['estoquista', 'admin']) : profiles.eq('id', request.requested_by))
   if (people.error) throw people.error

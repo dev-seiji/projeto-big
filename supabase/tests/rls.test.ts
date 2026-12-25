@@ -176,17 +176,32 @@ describe('criar pedido', () => {
   })
 })
 
-describe('limite de 100 pedidos pendentes por conta', () => {
+describe('limite de 100 pedidos por conta: pendentes e na última hora', () => {
   const lot = (size: number) =>
     `insert into replenishment_requests (item_description, requested_qty) select 'Lote', 1 from generate_series(1, ${size})`
+
+  const age = () => root(`update replenishment_requests set created_at = now() - interval '61 minutes' where status <> 'entregue'`)
 
   // REQ, criado antes de cada teste, já conta um.
   it('recusa o 101º, mesmo em lote, sem atingir as outras contas', async () => {
     expect(await code(as(V1, lot(100)))).toBe('P0001')
     await as(V1, lot(99))
+    await age()
     expect(await code(as(V1, newRequest))).toBe('P0001')
     expect(await code(as(V2, newRequest))).toBe('permitido')
     await as(EST, setStatus('entregue'))
+    expect(await code(as(V1, newRequest))).toBe('permitido')
+  })
+
+  it('criar e cancelar em sequência também tem limite, que passa depois de uma hora', async () => {
+    await as(V1, lot(99))
+    await as(V1, "update replenishment_requests set status = 'cancelada' where item_description = 'Lote'")
+    // O 100º da hora: REQ nasceu há uma hora e já não conta.
+    expect(await code(as(V1, newRequest))).toBe('permitido')
+    expect(await code(as(V1, newRequest))).toBe('P0001')
+    expect(await code(as(V2, newRequest))).toBe('permitido')
+    await root('alter table replenishment_requests disable trigger before_request_update')
+    await age()
     expect(await code(as(V1, newRequest))).toBe('permitido')
   })
 

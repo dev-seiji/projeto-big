@@ -372,10 +372,11 @@ describe('histórico', () => {
 
   // Só no local: encheria o projeto da nuvem com mais de mil pedidos.
   it.runIf(!cloud)('pagina sem repetir e exporta além do limite de mil linhas', async () => {
-    // Em lotes atendidos na hora: cada conta tem no máximo 100 pendentes.
+    // Várias lojas, com os pedidos atendidos na hora: cada conta tem limite por hora e de pendentes.
     const rows = Array.from({ length: 67 }, () => ({ item_description: `Lote ${run}`, requested_qty: 1, priority: 'urgente' }))
     for (let i = 0; i < 15; i++) {
-      expect((await devices.loja1.raw.from('replenishment_requests').insert(rows)).error).toBeNull()
+      const shop = await createDevice(`lote${i}`, 'vendedor')
+      expect((await shop.raw.from('replenishment_requests').insert(rows)).error).toBeNull()
       const done = devices.estoque.raw.from('replenishment_requests').update({ status: 'entregue' })
       expect((await done.eq('item_description', `Lote ${run}`).eq('status', 'pendente')).error).toBeNull()
     }
