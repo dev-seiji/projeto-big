@@ -41,15 +41,17 @@ const isBytes = (value: unknown, size: number) => {
   }
 }
 
-async function subscribe(profileId: string, { endpoint, p256dh, auth }: Record<string, unknown>) {
+async function subscribe(profileId: string, token: string, { endpoint, p256dh, auth }: Record<string, unknown>) {
   if (typeof endpoint !== 'string' || endpoint.length > 1000 || !SERVICES.test(endpoint) || !isBytes(p256dh, 65) || !isBytes(auth, 16)) {
     return fail(400, 'Este navegador não é aceito para notificações.')
   }
-  // O mesmo navegador pode trocar de conta: vale a última que entrou.
-  const removed = await db.from('push_subscriptions').delete().eq('endpoint', endpoint)
-  if (removed.error) throw removed.error
-  const { error } = await db.from('push_subscriptions').insert({ endpoint, p256dh, auth, profile_id: profileId })
-  // Inclui o conflito com outra conta no mesmo instante: o app mostra desligada, em vez de ligada sem receber.
+  // O getUser já conferiu o token: aqui é só ler. É a sessão que leva a inscrição junto quando termina.
+  const { session_id } = JSON.parse(new TextDecoder().decode(fromBase64Url(token.split('.')[1])))
+  if (!session_id) return fail(401, 'Entre de novo para continuar.')
+  // Num comando só, para não perder um aviso no meio. O mesmo navegador pode trocar de conta: vale a última que entrou.
+  const { error } = await db
+    .from('push_subscriptions')
+    .upsert({ endpoint, p256dh, auth, profile_id: profileId, session_id, created_at: new Date().toISOString() }, { onConflict: 'endpoint' })
   if (error) throw error
   return reply(200, { ok: true })
 }
@@ -104,9 +106,17 @@ async function notify(callerId: string, { id }: Record<string, unknown>) {
   const jwk = await appKey()
   const results = await Promise.all(
     (devices.data as Subscription[]).map(async (device) => {
-      const status = await send(device, message, jwk, url).catch((error) => (console.error('envio', error.message), 0))
-      // O aparelho desligou as notificações ou apagou o app.
-      if (status === 404 || status === 410) await db.from('push_subscriptions').delete().eq('endpoint', device.endpoint)
+      const attempt = () => send(device, message, jwk, url).catch((error) => (console.error('envio', error.message), 0))
+      const gone = (status: number) => status === 404 || status === 410
+      let status = await attempt()
+      // O serviço do Google às vezes nega uma inscrição recém-criada e a aceita segundos depois.
+      if (gone(status)) {
+        await new Promise((done) => setTimeout(done, 5000))
+        status = await attempt()
+      }
+      // Negou duas vezes: o aparelho desligou as notificações ou apagou o app.
+      // Com as chaves: se ele renovou a inscrição nesse meio-tempo, a nova fica.
+      if (gone(status)) await db.from('push_subscriptions').delete().match({ ...device })
       else if (status < 200 || status > 299) console.error('serviço de notificação respondeu', status)
       return status >= 200 && status <= 299
     }),
@@ -128,7 +138,7 @@ async function handle(req: Request) {
 
   const body = await req.json().catch(() => null)
   if (body?.action === 'key') return reply(200, { key: publicKeyOf(await appKey()) })
-  if (body?.action === 'subscribe') return subscribe(auth.user.id, body)
+  if (body?.action === 'subscribe') return subscribe(auth.user.id, token, body)
   if (body?.action === 'unsubscribe') return unsubscribe(auth.user.id, body)
   if (body?.action === 'notify') return notify(auth.user.id, body)
   return fail(400, 'Ação inválida.')

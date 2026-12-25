@@ -11,12 +11,13 @@ const api = (network: (url: string, init: RequestInit) => Response) => {
   return createSupabaseApi('https://x.supabase.co', 'chave')
 }
 
-function saveSession(secondsLeft: number) {
+function session(secondsLeft: number, id = 'u1') {
   const expires_at = Math.floor(Date.now() / 1000) + secondsLeft
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  const access_token = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: 'u1', exp: expires_at })}.c2ln`
-  store.set('sb-x-auth-token', JSON.stringify({ access_token, refresh_token: 'r', expires_at, expires_in: secondsLeft, token_type: 'bearer', user: { id: 'u1' } }))
+  const access_token = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: id, exp: expires_at })}.c2ln`
+  return { access_token, refresh_token: 'r', expires_at, expires_in: secondsLeft, token_type: 'bearer', user: { id } }
 }
+const saveSession = (secondsLeft: number) => void store.set('sb-x-auth-token', JSON.stringify(session(secondsLeft)))
 
 beforeEach(() => {
   store.clear()
@@ -65,6 +66,12 @@ test('reenvio de pedido e foto já gravados conta como sucesso', async () => {
       : json(409, { code: '23505', message: 'duplicate key' }),
   )
   await expect(client.createRequest({ id: 'a' } as NewRequest, new Blob(['foto']))).resolves.toBeUndefined()
+})
+
+test('limite de pedidos pendentes: mostra o motivo que veio do banco', async () => {
+  saveSession(3600)
+  const client = api(() => json(400, { code: 'P0001', message: 'Este aparelho já tem 100 pedidos' }))
+  await expect(client.createRequest({ id: 'a' } as NewRequest, null)).rejects.toThrow('já tem 100 pedidos')
 })
 
 test('recusa do banco não vira culpa da internet', async () => {
@@ -172,4 +179,49 @@ test('queda da internet ao conferir uma ação não culpa outro aparelho', async
   const result = expect(client.cancelRequest({ id: 'a', status: 'pendente' } as ReplenishmentRequest, null)).rejects.toThrow('Sem conexão')
   await vi.advanceTimersByTimeAsync(60_000)
   await result
+})
+
+test('login não revela que a conta existe e está desativada; com a senha aceita, diz', async () => {
+  const refused = (code: string) => api(() => json(400, { error_code: code, msg: code })).signIn('loja1', 'qualquer')
+  await expect(refused('invalid_credentials')).rejects.toThrow('Usuário ou senha incorretos, ou aparelho desativado.')
+  await expect(refused('user_banned')).rejects.toThrow('Usuário ou senha incorretos, ou aparelho desativado.')
+
+  const client = api((url) => json(200, url.includes('/auth/') ? session(3600) : []))
+  await expect(client.signIn('loja1', 'certa')).rejects.toThrow('Este aparelho está desativado.')
+})
+
+test('os pedidos ao vivo entram em canal privado, com o token renovado e o da conta que entrou depois', async () => {
+  const joins: { config: { private: boolean }; access_token: string }[] = []
+  class Socket {
+    readyState = 0
+    onopen = () => {}
+    onclose = () => {}
+    constructor() {
+      setTimeout(() => ((this.readyState = 1), this.onopen()))
+    }
+    send(text: string) {
+      const [, , , event, payload] = JSON.parse(text)
+      if (event === 'phx_join') joins.push(payload)
+    }
+    close() {
+      this.readyState = 3
+      this.onclose()
+    }
+  }
+  vi.stubGlobal('WebSocket', Socket)
+  saveSession(-10)
+  const [renewed, other] = [session(3600), session(3600, 'u2')]
+  const client = api((url) => json(200, url.includes('refresh_token') ? renewed : url.includes('/auth/') ? other : { id: 'u1' }))
+
+  await client.currentProfile()
+  let leave = client.subscribe(() => {}, () => {})
+  await vi.waitFor(() => expect(joins).toHaveLength(1))
+  leave()
+  await client.signOut()
+  await client.signIn('loja2', 'certa')
+  leave = client.subscribe(() => {}, () => {})
+  await vi.waitFor(() => expect(joins).toHaveLength(2))
+  leave()
+  expect(joins.map((join) => join.access_token)).toEqual([renewed.access_token, other.access_token])
+  expect(joins.every((join) => join.config.private)).toBe(true)
 })

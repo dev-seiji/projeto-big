@@ -4,6 +4,8 @@ import type { Api, HistoryFilter, Profile, ReplenishmentRequest, RequestLog, Sta
 import { toEmail, toUsername } from './username'
 
 const OFFLINE = 'Sem conexão com o sistema. Confira a internet e tente de novo.'
+/** A mesma para conta desativada: o Supabase a informa sem conferir a senha, e isso revelaria que a conta existe. */
+const WRONG_LOGIN = 'Usuário ou senha incorretos, ou aparelho desativado.'
 const DEACTIVATED = 'Este aparelho está desativado. Fale com o administrador.'
 const CHANGED = 'Outro aparelho já mudou este pedido. Confira como ele está agora.'
 const DENIED = '42501'
@@ -100,10 +102,9 @@ export function createSupabaseApi(url: string, key: string): Api {
     },
 
     async signIn(username, password) {
-      if (!toUsername(username)) throw new Error('Usuário ou senha incorretos.')
+      if (!toUsername(username)) throw new Error(WRONG_LOGIN)
       const { data, error } = await db.auth.signInWithPassword({ email: toEmail(username), password })
-      if (error?.code === 'user_banned') throw new Error(DEACTIVATED)
-      if (error?.code === 'invalid_credentials') throw new Error('Usuário ou senha incorretos.')
+      if (error?.code === 'user_banned' || error?.code === 'invalid_credentials') throw new Error(WRONG_LOGIN)
       if (error?.status === 429) throw new Error('Muitas tentativas. Espere um minuto e tente de novo.')
       if (error) throw explain(error)
       const profile = await ownProfile(data.user.id)
@@ -167,6 +168,8 @@ export function createSupabaseApi(url: string, key: string): Api {
       const { error } = await db.from('replenishment_requests').insert({ ...request, photo_url })
       // Id repetido: o pedido foi gravado antes e só a resposta se perdeu.
       if (!error || error.code === DUPLICATE) return sendPush(request.id)
+      // O limite de pedidos pendentes: a mensagem já vem do banco pronta para a tela.
+      if (error.code === 'P0001') throw new Error(error.message)
       if (error.code === DENIED) await leaveIfDeactivated()
       throw explain(error)
     },
@@ -252,7 +255,7 @@ export function createSupabaseApi(url: string, key: string): Api {
 
     subscribe(onChange, onLive) {
       const channel = db
-        .channel('pedidos')
+        .channel('pedidos', { config: { private: true } })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'replenishment_requests' }, onChange)
         .subscribe((status) => {
           onLive(status === 'SUBSCRIBED')

@@ -372,9 +372,13 @@ describe('histórico', () => {
 
   // Só no local: encheria o projeto da nuvem com mais de mil pedidos.
   it.runIf(!cloud)('pagina sem repetir e exporta além do limite de mil linhas', async () => {
-    const rows = Array.from({ length: 1005 }, () => ({ item_description: `Lote ${run}`, requested_qty: 1, priority: 'urgente' }))
-    const { error } = await devices.loja1.raw.from('replenishment_requests').insert(rows)
-    expect(error).toBeNull()
+    // Em lotes atendidos na hora: cada conta tem no máximo 100 pendentes.
+    const rows = Array.from({ length: 67 }, () => ({ item_description: `Lote ${run}`, requested_qty: 1, priority: 'urgente' }))
+    for (let i = 0; i < 15; i++) {
+      expect((await devices.loja1.raw.from('replenishment_requests').insert(rows)).error).toBeNull()
+      const done = devices.estoque.raw.from('replenishment_requests').update({ status: 'entregue' })
+      expect((await done.eq('item_description', `Lote ${run}`).eq('status', 'pendente')).error).toBeNull()
+    }
     const lot = (list: ReplenishmentRequest[]) => list.filter((r) => r.item_description === `Lote ${run}`)
 
     const first = await devices.loja1.api.listHistory(all, 0)
@@ -468,6 +472,55 @@ describe('tempo real', () => {
     estoque.stop()
     await anon.removeAllChannels()
   }, 40_000)
+})
+
+describe('canal de pedidos', () => {
+  /** Primeira resposta do servidor ao pedido de entrar no canal. */
+  const join = async (db: SupabaseClient, topic: string, isPrivate: boolean) => {
+    const channel = db.channel(topic, { config: { private: isPrivate } })
+    const status = await new Promise<string>((resolve) => channel.subscribe(resolve))
+    await db.removeChannel(channel)
+    return status
+  }
+
+  it('sem login ninguém entra, e uma conta só entra no canal de pedidos', async () => {
+    const anon = client(server.publishableKey)
+    expect(await join(anon, 'pedidos', true)).toBe('CHANNEL_ERROR')
+    expect(await join(devices.loja1.raw, 'pedidos', true)).toBe('SUBSCRIBED')
+    expect(await join(devices.loja1.raw, 'outro', true)).toBe('CHANNEL_ERROR')
+    for (const db of [anon, devices.loja1.raw]) {
+      const open = await join(db, 'pedidos', false)
+      // A chave é virada à mão no painel: enquanto não for, só avisa.
+      if (cloud && open === 'SUBSCRIBED') console.warn('Falta desligar "Allow public access" em Realtime Settings (ver README).')
+      else expect(open).toBe('CHANNEL_ERROR')
+    }
+  }, 40_000)
+})
+
+// Só no local: confere o próprio servidor de teste, que fica aberto no Wi-Fi.
+describe.runIf(!cloud)('servidor local', () => {
+  const send = async (method: string, path: string, body: string) => {
+    const token = (await devices.loja1.raw.auth.getSession()).data.session!.access_token
+    const headers = { apikey: server.publishableKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    return fetch(`${server.url}/storage/v1/${path}`, { method, headers, body })
+  }
+
+  it.each([['POST', 'object/sign/request-photos/x.jpg'], ['DELETE', 'object/request-photos']])('%s %s com corpo inválido responde 400 e não vai ao log', async (method, path) => {
+    vi.mocked(console.error).mockClear()
+    for (const body of ['\u001b[31m\nfalso', 'null']) expect((await send(method, path, body)).status).toBe(400)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it('texto de cliente que chega ao log perde os caracteres de controle', async () => {
+    const path = `${devices.loja1.profile.id}/${crypto.randomUUID()}.jpg`
+    const bucket = devices.loja1.raw.storage.from('request-photos')
+    expect((await bucket.upload(path, jpeg(10), { cacheControl: 'x\n\u001b[31mfalso' })).error).toBeNull()
+    vi.mocked(console.error).mockClear()
+    await bucket.download(path)
+    const logged = vi.mocked(console.error).mock.calls.flat()
+    expect(logged.join(' ')).toContain('falso')
+    for (const part of logged) expect(part).toEqual(expect.not.stringMatching(/\p{C}/u))
+  })
 })
 
 describe('desativar aparelho', () => {

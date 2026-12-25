@@ -176,6 +176,35 @@ describe('criar pedido', () => {
   })
 })
 
+describe('limite de 100 pedidos pendentes por conta', () => {
+  const lot = (size: number) =>
+    `insert into replenishment_requests (item_description, requested_qty) select 'Lote', 1 from generate_series(1, ${size})`
+
+  // REQ, criado antes de cada teste, já conta um.
+  it('recusa o 101º, mesmo em lote, sem atingir as outras contas', async () => {
+    expect(await code(as(V1, lot(100)))).toBe('P0001')
+    await as(V1, lot(99))
+    expect(await code(as(V1, newRequest))).toBe('P0001')
+    expect(await code(as(V2, newRequest))).toBe('permitido')
+    await as(EST, setStatus('entregue'))
+    expect(await code(as(V1, newRequest))).toBe('permitido')
+  })
+
+  it('no limite, reenviar um pedido já gravado continua sendo id repetido', async () => {
+    await as(V1, lot(99))
+    const again = `insert into replenishment_requests (id, item_description, requested_qty) values ('${REQ}', 'Item fictício', 5)`
+    expect(await code(as(V1, again))).toBe('23505')
+  })
+
+  it('SQL sem usuário não tem limite', async () => {
+    // O histórico exige um autor, que aqui não existe.
+    await root('alter table replenishment_requests disable trigger log_request_status')
+    await db.query("select set_config('request.jwt.claims', '', true)")
+    const sql = `insert into replenishment_requests (item_description, requested_qty, requested_by) select 'Lote', 1, '${V1}' from generate_series(1, 101)`
+    expect(await code(root(sql))).toBe('permitido')
+  })
+})
+
 describe('vendedor', () => {
   it('cancela o próprio pedido pendente', async () => {
     expect(await as(V1, setStatus('cancelada'))).toEqual([{ status: 'cancelada' }])
@@ -333,6 +362,93 @@ describe('perfis e tempo real', () => {
     expect(await root("select tablename from pg_publication_tables where pubname = 'supabase_realtime'")).toEqual([
       { tablename: 'replenishment_requests' },
     ])
+  })
+})
+
+describe('sessões e aparelhos com notificação', () => {
+  const session = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`
+  const login = (uid: string, n: number) => root(`insert into auth.sessions (id, user_id) values ('${session(n)}', '${uid}')`)
+  /** Como a função push grava. O número maior é o mais novo. */
+  const register = (uid: string, endpoint: number, sessionNumber: number | null = null) =>
+    run(
+      'service_role',
+      null,
+      `insert into push_subscriptions (endpoint, p256dh, auth, profile_id, session_id, created_at)
+       values ('${endpoint}', 'x', 'x', '${uid}', ${sessionNumber === null ? 'null' : `'${session(sessionNumber)}'`}, now() + interval '${endpoint} seconds')
+       on conflict (endpoint) do update set profile_id = excluded.profile_id, session_id = excluded.session_id, created_at = excluded.created_at`,
+    )
+  const endpoints = async (uid: string) =>
+    (await root(`select endpoint from push_subscriptions where profile_id = '${uid}'`)).map((row) => Number(row.endpoint)).sort((a, b) => a - b)
+
+  it('a sessão que termina leva só a própria inscrição', async () => {
+    await login(V1, 1)
+    await login(V1, 2)
+    await register(V1, 1, 1)
+    await register(V1, 2, 2)
+    await root(`delete from auth.sessions where id = '${session(1)}'`)
+    expect(await endpoints(V1)).toEqual([2])
+  })
+
+  it('mantém as 10 mais novas por conta; confirmar de novo e trocar de conta não derrubam outra', async () => {
+    for (let n = 1; n <= 10; n++) await register(V1, n)
+    await register(V1, 5)
+    expect(await endpoints(V1)).toHaveLength(10)
+    await register(V1, 11)
+    expect(await endpoints(V1)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+
+    for (let n = 21; n <= 30; n++) await register(V2, n)
+    await register(V2, 11)
+    expect(await endpoints(V1)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(await endpoints(V2)).toEqual([11, 22, 23, 24, 25, 26, 27, 28, 29, 30])
+  })
+
+  it('perfil inativo não inscreve aparelho', async () => {
+    expect(await code(register(OFF, 1))).toBe(DENIED)
+  })
+
+  it.each([['desativar', V1, false], ['reativar', OFF, true]])('%s encerra as sessões e apaga as inscrições só da conta', async (_, uid, active) => {
+    await login(V2, 2)
+    await register(V2, 2, 2)
+    // A inscrição antiga, sem sessão, também sai.
+    if (!active) await register(uid, 1)
+    await login(uid, 1)
+    await run('service_role', null, `update profiles set name = 'Outro nome', active = ${!active} where id = '${uid}'`)
+    expect(await root(`select from auth.sessions where user_id = '${uid}'`)).toHaveLength(1)
+    await run('service_role', null, `update profiles set active = ${active} where id = '${uid}'`)
+    expect(await root('select user_id from auth.sessions')).toEqual([{ user_id: V2 }])
+    expect([await endpoints(uid), await endpoints(V2)]).toEqual([[], [2]])
+  })
+
+  it('a migração mantém as inscrições que já existiam', async () => {
+    const old = new PGlite()
+    await old.exec(supabaseStub)
+    for (const name of readdirSync(new URL('../migrations/', import.meta.url)).sort()) {
+      if (name === '20261225000000_limites_e_sessoes.sql') {
+        await old.exec(`
+          insert into auth.users values ('${V1}');
+          insert into profiles (id, name, username) values ('${V1}', 'Balcão 1', 'balcao-1');
+          insert into push_subscriptions (endpoint, p256dh, auth, profile_id) values ('antiga', 'x', 'x', '${V1}')`)
+      }
+      await old.exec(file(`../migrations/${name}`))
+    }
+    expect((await old.query('select endpoint, session_id from push_subscriptions')).rows).toEqual([{ endpoint: 'antiga', session_id: null }])
+    await old.close()
+  }, 60_000)
+})
+
+describe('canal privado do Realtime', () => {
+  it.each([
+    ['conta ativa no canal de pedidos', 'authenticated', V1, 'pedidos', 1],
+    ['conta ativa em outro canal', 'authenticated', V1, 'outro', 0],
+    ['conta inativa', 'authenticated', OFF, 'pedidos', 0],
+    ['conta sem perfil', 'authenticated', NO_PROFILE, 'pedidos', 0],
+    ['anônimo', 'anon', null, 'pedidos', 0],
+  ])('%s', async (_, role, uid, topic, visible) => {
+    await root(`insert into realtime.messages (topic, extension) values ('${topic}', 'broadcast')`)
+    await root(`select set_config('realtime.topic', '${topic}', true)`)
+    expect(await run(role, uid, 'select topic from realtime.messages')).toHaveLength(visible)
+    // Os avisos saem do banco: nenhum cliente escreve no canal.
+    expect(await code(run(role, uid, "insert into realtime.messages (topic, extension) values ('pedidos', 'broadcast')"))).toBe(DENIED)
   })
 })
 

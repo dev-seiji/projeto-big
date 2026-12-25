@@ -10,7 +10,7 @@ import { stripTypeScriptTypes } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { promisify } from 'node:util'
 import { PGlite, type Transaction } from '@electric-sql/pglite'
-import { WebSocketServer, type WebSocket } from 'ws'
+import { WebSocketServer, type RawData, type WebSocket } from 'ws'
 import { supabaseStub } from './supabase-stub.ts'
 
 type Json = Record<string, any>
@@ -63,6 +63,8 @@ const OPERATORS: Record<string, string> = { eq: '=', neq: '<>', gt: '>', gte: '>
 
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const scryptHash = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>
+/** O texto pode vir de um cliente do Wi-Fi: sem caracteres de controle, não forja linhas nem comandos no terminal. */
+const printable = (error: unknown) => String((error as Error | null)?.stack ?? error).replace(/\p{C}+/gu, ' ')
 const json = (status: number, body: unknown, headers?: HeadersInit) => Response.json(body, { status, headers })
 
 function unsupported(what: string): never {
@@ -297,7 +299,15 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
     })
   }
 
-  function endSession(id: string) {
+  /** O banco também encerra sessões, ao desativar a conta. */
+  async function findSession(id: string) {
+    const { rows } = await db.query('select from auth.sessions where id::text = $1', [id])
+    if (!rows.length) await endSession(id)
+    return sessions.get(id)
+  }
+
+  async function endSession(id: string) {
+    await db.query('delete from auth.sessions where id::text = $1', [id])
     sessions.delete(id)
     for (const [token, entry] of refreshTokens) if (entry.sessionId === id) refreshTokens.delete(token)
   }
@@ -336,6 +346,7 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
         if (!user.confirmedAt) return fail(400, 'email_not_confirmed', 'Email not confirmed')
         user.lastSignInAt = new Date().toISOString()
         const session: Session = { id: randomUUID(), userId: user.id, current: null, parent: null }
+        await db.query('insert into auth.sessions (id, user_id) values ($1, $2)', [session.id, user.id])
         sessions.set(session.id, session)
         newRefreshToken(session)
         return sessionResponse(user, session)
@@ -343,7 +354,7 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
       if (grant === 'refresh_token') {
         const token = String(body.refresh_token)
         const entry = refreshTokens.get(token)
-        const session = entry && sessions.get(entry.sessionId)
+        const session = entry && (await findSession(entry.sessionId))
         const user = session && users.get(session.userId)
         if (!user) return fail(400, 'refresh_token_not_found', 'Invalid Refresh Token: Refresh Token Not Found')
         if (isBanned(user)) return fail(400, 'user_banned', 'Invalid Refresh Token: User Banned')
@@ -368,14 +379,14 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
       if (!claims.sub) return fail(403, 'bad_jwt', 'invalid claim: missing sub claim')
       const user = users.get(claims.sub)
       if (!user) return fail(403, 'user_not_found', 'User from sub claim in JWT does not exist')
-      if (!sessions.has(claims.session_id)) {
+      if (!(await findSession(claims.session_id))) {
         return fail(403, 'session_not_found', 'Session from session_id claim in JWT does not exist')
       }
       if (route === 'GET user') return json(200, publicUser(user))
       const scope = address.searchParams.get('scope') ?? 'global'
       for (const { id, userId } of sessions.values()) {
         const own = id === claims.session_id
-        if (userId === user.id && (scope === 'global' || own === (scope === 'local'))) endSession(id)
+        if (userId === user.id && (scope === 'global' || own === (scope === 'local'))) await endSession(id)
       }
       return new Response(null, { status: 204 })
     }
@@ -431,9 +442,16 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
     if (!user) return fail(404, 'user_not_found', 'User not found')
     if (req.method === 'GET') return json(200, publicUser(user))
     if (req.method === 'PUT') {
-      const { ban_duration, ...others } = await readBody()
+      const { ban_duration, password, ...others } = await readBody()
+      if (password !== undefined && ban_duration === undefined && !Object.keys(others).length) {
+        if (typeof password !== 'string' || [...password].length < minPassword) return unsupported('trocar por senha inválida')
+        user.hash = await scryptHash(password, user.salt, 32)
+        // Como no Auth (UpdatePassword): a troca pelo administrador encerra todas as sessões.
+        for (const session of sessions.values()) if (session.userId === user.id) await endSession(session.id)
+        return json(200, publicUser(user))
+      }
       const duration = /^(?:none|(\d+)([hms]))$/.exec(ban_duration)
-      if (!duration || Object.keys(others).length) return unsupported('alterar usuário além de ban_duration simples')
+      if (!duration || password !== undefined || Object.keys(others).length) return unsupported('alterar usuário além de senha ou ban_duration simples')
       const unit = { h: 3_600_000, m: 60_000, s: 1000 }[duration[2]] ?? 0
       user.bannedUntil = duration[1] ? Date.now() + Number(duration[1]) * unit : undefined
       return json(200, publicUser(user))
@@ -447,7 +465,7 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
         return fail(500, 'unexpected_failure', 'Database error deleting user')
       }
       users.delete(user.id)
-      for (const session of sessions.values()) if (session.userId === user.id) endSession(session.id)
+      for (const session of sessions.values()) if (session.userId === user.id) await endSession(session.id)
       return json(200, {})
     }
     return unsupported(`auth ${route}`)
@@ -511,7 +529,8 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
       return fail(404, 'PGRST205', `Could not find the table 'public.${table}' in the schema cache`)
     }
     const prefer = (req.headers.get('prefer') ?? '').split(/,\s*/).filter(Boolean)
-    const unknown = prefer.find((p) => p !== 'return=representation' && p !== 'return=minimal')
+    const upsert = req.method === 'POST' && prefer.includes('resolution=merge-duplicates')
+    const unknown = prefer.find((p) => p !== 'return=representation' && p !== 'return=minimal' && !(upsert && p === 'resolution=merge-duplicates'))
     if (unknown) return unsupported(`Prefer: ${unknown}`)
     const accept = req.headers.get('accept') ?? '*/*'
     const single = accept === 'application/vnd.pgrst.object+json'
@@ -525,11 +544,13 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
     let limit = MAX_ROWS
     let offset = 0
     let insertColumns: string[] | undefined
+    let conflict: string | undefined
     let select = '*'
 
     for (const [key, value] of address.searchParams) {
       if (key === 'select') select = value || '*'
       else if (key === 'columns') insertColumns = value.split(',').map((name) => name.replace(/^"(.*)"$/, '$1'))
+      else if (key === 'on_conflict' && upsert) conflict = column(table, value).name
       else if (key === 'order') {
         for (const item of value.split(',')) {
           const match = /^(\w+)(?:\.(asc|desc))?(?:\.nulls(first|last))?$/.exec(item)
@@ -581,6 +602,8 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
         if (where.length) return unsupported('filtro em insert')
         const source = `json_populate_recordset(null::public.${target}, ${param(JSON.stringify(rows))}::text::json)`
         mutation = `insert into public.${target} (${names}) select ${names} from ${source}`
+        if (upsert && !conflict) return unsupported('upsert sem on_conflict')
+        if (upsert) mutation += ` on conflict ("${conflict}") do update set ${names.map((name) => `${name} = excluded.${name}`)}`
       } else {
         if (Array.isArray(body)) return unsupported('update com lista')
         const source = `json_populate_record(null::public.${target}, ${param(JSON.stringify(body))}::text::json)`
@@ -641,6 +664,7 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
     // O Storage responde HTTP 400 e põe o status verdadeiro em statusCode, como texto.
     const fail = (status: number, code: string, error: string, message: string) =>
       json(400, { statusCode: String(status), code, error, message })
+    const badBody = () => fail(400, 'InvalidRequest', 'invalid_request', 'Invalid JSON body')
     const noKey = () => fail(404, 'NoSuchKey', 'not_found', 'Object not found')
     const noBucket = () => fail(404, 'NoSuchBucket', 'Bucket not found', 'Bucket not found')
     const send = (key: string) => {
@@ -687,7 +711,9 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
       if ((route === 'GET object' || route === 'GET authenticated') && name) return (await canRead()) ? send(key) : noKey()
 
       if (route === 'POST sign' && name) {
-        const { expiresIn, ...others } = await req.json()
+        const body = await req.json().catch(() => null)
+        if (!body) return badBody()
+        const { expiresIn, ...others } = body
         if (!Number.isInteger(expiresIn) || expiresIn < 1 || Object.keys(others).length) {
           return unsupported('opções da URL assinada')
         }
@@ -697,7 +723,9 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
       }
 
       if (route === 'DELETE object' && !name) {
-        const { prefixes } = await req.json()
+        const body = await req.json().catch(() => null)
+        if (!body) return badBody()
+        const { prefixes } = body
         if (!Array.isArray(prefixes) || prefixes.some((p) => typeof p !== 'string')) return unsupported('remove com versões')
         const sql = 'delete from storage.objects where bucket_id = $1 and name = any ($2::text[]) returning id, bucket_id, name'
         const { rows } = await asClient(claims, (tx) => tx.query<Json>(sql, [bucketId, prefixes]))
@@ -836,9 +864,27 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
     const readToken = (token?: string) =>
       token && token !== apikey ? (verifyJwt(token, jwtSecret) as Claims) : { role: keyRole(apikey)! }
 
+    /** Mesma conta do Realtime: grava uma mensagem no canal e vê se a policy deixa este cliente lê-la. */
+    const canJoin = (claims: Claims, topic: string) =>
+      asClient(claims, async (tx) => {
+        await tx.query("select set_config('realtime.topic', $1, true)", [topic])
+        await tx.exec('reset role')
+        await tx.query("insert into realtime.messages (topic, extension) values ($1, 'broadcast')", [topic])
+        await tx.exec(`set local role ${claims.role}`)
+        const { rows } = await tx.query('select from realtime.messages')
+        await tx.rollback()
+        return rows.length > 0
+      })
+
+    // Em fila: entrar num canal privado consulta o banco, e a saída que vem logo depois não pode passar na frente.
+    let queue = Promise.resolve()
+    const enqueue = (step: () => unknown) => {
+      queue = queue.then(step).then(() => {}, (error) => console.error('realtime:', printable(error)))
+    }
     socket.on('error', () => socket.terminate())
-    socket.on('close', () => ofSocket().forEach(drop))
-    socket.on('message', (data, isBinary) => {
+    socket.on('close', () => enqueue(() => ofSocket().forEach(drop)))
+    socket.on('message', (data, isBinary) => enqueue(() => onMessage(data, isBinary)))
+    async function onMessage(data: RawData, isBinary: boolean) {
       // Quadro binário é o broadcast do realtime-js, que não existe aqui.
       if (isBinary) return socket.close(1003, 'broadcast não suportado')
       let message: [string | null, string | null, string, string, Json]
@@ -873,14 +919,20 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
       if (event !== 'phx_join') return reply('error', { reason: `O Supabase local de teste não suporta: ${event}` })
 
       const wanted: Json[] = payload.config?.postgres_changes ?? []
-      if (payload.config?.private || payload.config?.presence?.enabled || wanted.some((w) => w.filter || w.select)) {
-        return reply('error', { reason: 'O Supabase local de teste não suporta: canal privado, presence ou filtro' })
+      if (payload.config?.presence?.enabled || wanted.some((w) => w.filter || w.select)) {
+        return reply('error', { reason: 'O Supabase local de teste não suporta: presence ou filtro' })
       }
       let claims: Claims
       try {
         claims = readToken(payload.access_token)
       } catch (error) {
         return reply('error', { reason: `InvalidJWTToken: ${(error as Error).message}` })
+      }
+      // Como na nuvem com "Allow public access" desligado, que é a configuração pedida no README.
+      if (!payload.config?.private) return reply('error', { reason: 'PrivateOnly: This project only allows private channels' })
+      const name = topic.replace(/^realtime:/, '')
+      if (!(await canJoin(claims, name))) {
+        return reply('error', { reason: `Unauthorized: You do not have permissions to read from this Channel topic: ${name}` })
       }
       if (channel) drop(channel)
       const bindings = wanted.map(({ event, schema, table }) => ({ id: ++lastBinding, event, schema, table }))
@@ -895,9 +947,9 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
         extension: 'postgres_changes',
         status: valid ? 'ok' : 'error',
         message: valid ? 'Subscribed to PostgreSQL' : 'Unable to subscribe to changes with given parameters.',
-        channel: topic.replace(/^realtime:/, ''),
+        channel: name,
       })
-    })
+    }
   }
 
   // ---------------------------------------------------------------- servidor
@@ -929,7 +981,7 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
       else if (service === 'storage') response = await storage(req, address, path)
       else response = unsupported(address.pathname)
     } catch (error) {
-      if (!(error instanceof Response)) console.error('supabase local:', error)
+      if (!(error instanceof Response)) console.error('supabase local:', printable(error))
       response = error instanceof Response ? error : json(500, { code: 'unexpected_failure', message: 'Internal Server Error' })
     }
     for (const [name, value] of Object.entries(cors)) response.headers.set(name, value)
@@ -954,7 +1006,7 @@ export async function startLocalSupabase({ port = 0, host = '127.0.0.1' } = {}) 
       const body = Buffer.from(await response.arrayBuffer())
       outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(body)
     } catch (error) {
-      console.error('supabase local:', error)
+      console.error('supabase local:', printable(error))
       outgoing.writeHead(500).end()
     }
   })

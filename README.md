@@ -65,7 +65,7 @@ npx supabase login
 node supabase/qa-nuvem.mjs
 ```
 
-O script para se houver no projeto alguma conta que não seja do teste. Depois aplica o banco, desliga o cadastro público e publica a função (perguntando antes de cada um) e repete o `qa.test.ts`. No fim, passando ou não, apaga toda conta com nome `qa-`, mesmo criada à mão, com os pedidos e as fotos dela (o banco, de novo, só depois de perguntar). Nenhuma chave é gravada nem exibida.
+O script para se houver no projeto alguma conta que não seja do teste. Depois aplica o banco, desliga o cadastro público e publica a função (perguntando antes de cada um) e repete o `qa.test.ts`. No fim, passando ou não, apaga toda conta com nome `qa-`, mesmo criada à mão, com os pedidos e as fotos dela (o banco, de novo, só depois de perguntar). Se "Allow public access" ainda estiver ligado no Realtime, o teste só avisa. Nenhuma chave é gravada nem exibida.
 
 ## Ligar a um projeto Supabase
 
@@ -80,7 +80,8 @@ O script para se houver no projeto alguma conta que não seja do teste. Depois a
    from auth.users where email = 'gerencia@aparelho.internal';
    ```
 
-5. Copie `.env.example` para `.env.local` e preencha o endereço e a chave pública do projeto.
+5. Depois de publicar o site, no painel, em Realtime Settings, desligue "Allow public access". Sem isso, qualquer pessoa com a chave pública do site ainda abre canais vazios no Realtime; os pedidos ela não recebe. Um app que já estava aberto na versão antiga para de atualizar sozinho até ser recarregado.
+6. Copie `.env.example` para `.env.local` e preencha o endereço e a chave pública do projeto.
 
 Os outros aparelhos são cadastrados em `/admin`. Cada aparelho tem usuário e senha; o e-mail `@aparelho.internal` é interno e não recebe mensagens.
 
@@ -92,6 +93,9 @@ Este repositório guarda só código genérico e dados fictícios.
 - Qualquer aparelho ativo consegue ler nome, usuário e perfil dos outros aparelhos.
 - Mudar só a observação do estoque direto pela API, sem mudar o status, não gera registro no histórico.
 - A tela carrega no máximo 1.000 pedidos em aberto, contando os que estão em falta. Acima disso os mais antigos só aparecem no histórico.
+- Cada conta tem no máximo 100 pedidos pendentes. No limite, o banco recusa o próximo até o estoque pegar algum ou a loja cancelar.
+- Cada conta tem no máximo 10 aparelhos com notificação. O 11º tira o que está há mais tempo sem abrir o app.
+- Sair, trocar a senha pelo painel do Supabase, desativar ou reativar o aparelho encerra a sessão e para as notificações dela. Uma inscrição feita antes desta regra só passa a segui-la quando o app for aberto de novo.
 - A notificação do sistema é ligada em cada aparelho, no topo da tela. No iPhone ela só existe pelo ícone da Tela de Início (iOS 16.4 ou mais novo). Ela é um reforço: se a internet cair logo depois de enviar o pedido, pode não sair, mas o pedido está gravado e aparece na lista.
 - Depois de abrir ou recarregar a página, o som só toca após o primeiro toque na tela. É regra dos navegadores. Enquanto isso, a tela mostra um aviso com o botão "Ativar som". O alerta que chega nesse intervalo aparece na tela, mas não toca depois.
 - Um app que fica aberto continua na versão antiga até ser recarregado.

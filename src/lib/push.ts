@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from './api'
 
 export type PushState = 'ligada' | 'desligada' | 'bloqueada' | 'instalar' | 'sem-suporte'
@@ -19,8 +19,6 @@ function check(): PushState {
 const keyOf = ({ options }: PushSubscription) =>
   btoa(String.fromCharCode(...new Uint8Array(options.applicationServerKey!))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 
-const current = async () => (await navigator.serviceWorker.getRegistration())?.pushManager?.getSubscription()
-
 /** Ligar e desligar, um de cada vez: juntos, criam duas inscrições ou cancelam a da conta que acabou de entrar. */
 let queue = Promise.resolve()
 function next(action: () => Promise<void>) {
@@ -29,7 +27,13 @@ function next(action: () => Promise<void>) {
   return done
 }
 
-async function link() {
+/** Quantas vezes já se mandou desligar: quem começou a ligar antes disso para no meio. */
+let stops = 0
+
+async function link(off: () => boolean) {
+  const stopIfOff = () => {
+    if (off()) throw new Error('A notificação foi desligada enquanto ligava.')
+  }
   const key = await api.pushKey()
   await navigator.serviceWorker.register('/sw.js')
   const { pushManager } = await navigator.serviceWorker.ready
@@ -39,64 +43,104 @@ async function link() {
     await subscription.unsubscribe()
     subscription = null
   }
+  stopIfOff()
   subscription ??= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch((error) => {
     console.error(error)
     throw new Error('O navegador não conseguiu. Confira a internet e tente de novo.')
   })
+  stopIfOff()
   const { endpoint, keys } = subscription.toJSON()
   await api.savePush({ endpoint: endpoint!, p256dh: keys!.p256dh, auth: keys!.auth })
+  // Desligada com a gravação em trânsito: quem desligou já não acha a inscrição para apagar.
+  if (off()) await api.removePush(endpoint!).catch(console.error)
+  stopIfOff()
 }
 
-/** O navegador pode nunca responder, e o botão ficaria preso. */
+/** O navegador pode nunca responder, e o botão e a fila ficariam presos. */
 const tooLong = () =>
   new Promise<never>((_, fail) => setTimeout(() => fail(new Error('O navegador demorou demais. Recarregue a página e tente de novo.')), 60_000))
 
+async function cancel() {
+  if (!('serviceWorker' in navigator)) return
+  const registration = await navigator.serviceWorker.getRegistration()
+  if (!registration) return
+  // Os avisos que já chegaram mostram pedidos desta conta. Sem esperar: falhar aqui não pode impedir o cancelamento.
+  void (async () => (await registration.getNotifications?.())?.forEach((notice) => notice.close()))().catch(console.error)
+  const subscription = await registration.pushManager?.getSubscription()
+  if (!subscription) return
+  // No servidor também: se o app fechar antes de o navegador terminar, os avisos param do mesmo jeito.
+  await Promise.all([subscription.unsubscribe(), api.removePush(subscription.endpoint).catch(console.error)])
+}
+
 /** Sem conta aberta, este aparelho para de receber os avisos dela. */
-export const disconnectPush = () =>
-  next(async () => {
-    if (!('serviceWorker' in navigator)) return
-    const subscription = await current()
-    if (!subscription) return
-    // No servidor também: se o app fechar antes de o navegador terminar, os avisos param do mesmo jeito.
-    await Promise.all([subscription.unsubscribe(), api.removePush(subscription.endpoint).catch(console.error)])
-  })
+export function disconnectPush() {
+  stops++
+  // Já, fora da fila: um ligar preso na rede ruim não pode segurar o Sair.
+  const now = cancel()
+  // De novo na fila: o ligar em andamento pode ter acabado de criar uma inscrição. A conta seguinte só liga depois disto.
+  next(() => Promise.race([now.catch(() => {}).then(cancel), tooLong()])).catch(console.error)
+  return now
+}
 
 export function usePush() {
   const [state, setState] = useState(check)
   const [busy, setBusy] = useState(false)
-  const on = useRef(false)
 
   async function run(action: () => Promise<PushState>) {
     setBusy(true)
     try {
       const next = await action()
-      on.current = next === 'ligada'
       setState(next)
       return next
     } finally {
       setBusy(false)
     }
   }
-  const turnOn = async () => (await Promise.race([next(link), tooLong()]), 'ligada' as const)
+  const turnOn = async () => {
+    const before = stops
+    let late = false
+    // O limite fica dentro da fila: a próxima tentativa não espera por um navegador que travou.
+    await next(() => Promise.race([link(() => late || stops !== before), tooLong()]).finally(() => (late = true)))
+    return 'ligada' as const
+  }
 
   useEffect(() => {
     const ready = () => check() === 'desligada' && Notification.permission === 'granted' && !localStorage.getItem(OFF)
     // Já permitido antes: religa sozinho, e na conta que está aberta agora.
+    // Confirma de novo toda vez: o navegador ou o servidor pode ter perdido a inscrição, e o topo só diz ligada com a resposta do servidor.
+    let checking = false
+    let again = false
     const refresh = async () => {
-      if (!ready()) return void run(async () => check())
-      // O navegador pode cancelar a inscrição sozinho: o topo não pode continuar dizendo que está ligada.
-      if (on.current && (await current())) return
-      // Pode ter sido desligada enquanto o navegador respondia.
-      if (!ready()) return
-      on.current = false
-      setState('desligada')
-      await run(turnOn)
+      if (!ready()) return setState(check())
+      // Uma conferência por vez.
+      if (checking) return void (again = true)
+      checking = true
+      again = false
+      let failed = false
+      try {
+        await turnOn()
+      } catch (error) {
+        console.error(error)
+        failed = true
+      }
+      checking = false
+      // Pode ter sido desligada ou bloqueada enquanto o servidor respondia.
+      setState(!failed && ready() ? 'ligada' : check())
+      // A internet pode ter voltado no meio da conferência que falhou.
+      if (failed && again) await refresh()
     }
-    refresh().catch(console.error)
+    setBusy(true)
+    // Só a abertura mostra "aguarde": na volta, o botão continua livre para desligar.
+    void refresh().finally(() => setBusy(false))
     // Na volta: a abertura pode ter falhado sem internet, e a permissão pode ter mudado nas configurações.
-    const onVisible = () => document.visibilityState === 'visible' && refresh().catch(console.error)
+    const onVisible = () => document.visibilityState === 'visible' && void refresh()
     document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    addEventListener('online', onVisible)
+    return () => {
+      again = false
+      document.removeEventListener('visibilitychange', onVisible)
+      removeEventListener('online', onVisible)
+    }
   }, [])
 
   /** Devolve como ficou. Só pode ser chamada por um toque: o iPhone recusa o pedido de permissão fora dele. */

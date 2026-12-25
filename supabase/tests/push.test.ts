@@ -41,12 +41,20 @@ let root: SupabaseClient
 const sent: { endpoint: string; request: RequestInit }[] = []
 let answer = 201
 const auth = { persistSession: false, autoRefreshToken: false }
+const password = crypto.randomUUID()
 const service = 'https://fcm.googleapis.com/fcm/send/'
 
 const call = async (who: string, body: object) => {
   const { data, error } = await clients[who].functions.invoke('push', { body })
   return error ? error.context.status : data
 }
+const signIn = async (who: string) => {
+  const client = createClient(server.url, server.publishableKey, { auth })
+  const { error } = await client.auth.signInWithPassword({ email: `${who}@aparelho.internal`, password })
+  if (error) throw error
+  return client
+}
+const devices = async () => (await root.from('push_subscriptions').select('endpoint').in('endpoint', [...Object.keys(clients), 'sem-sessao'].map((name) => service + name))).data!.map((d) => d.endpoint.replace(service, '')).sort()
 const keys = async () => ({
   p256dh: toBase64Url(new Uint8Array((await crypto.subtle.exportKey('raw', ((await crypto.subtle.generateKey(EC, true, ['deriveBits'])) as CryptoKeyPair).publicKey))) as Bytes),
   auth: toBase64Url(crypto.getRandomValues(new Uint8Array(16))),
@@ -63,14 +71,12 @@ async function newRequest(who: string) {
 beforeAll(async () => {
   server = await startLocalSupabase()
   root = createClient(server.url, server.secretKey, { auth })
-  const password = crypto.randomUUID()
   for (const [name, role] of [['loja', 'vendedor'], ['loja2', 'vendedor'], ['estoque', 'estoquista'], ['gerencia', 'admin'], ['antigo', 'estoquista']]) {
     const email = `${name}@aparelho.internal`
     const { data, error } = await root.auth.admin.createUser({ email, password, email_confirm: true })
     if (error) throw error
     await root.from('profiles').insert({ id: data.user.id, name, username: name, role })
-    clients[name] = createClient(server.url, server.publishableKey, { auth })
-    await clients[name].auth.signInWithPassword({ email, password })
+    clients[name] = await signIn(name)
   }
   // Só os serviços de notificação são falsos; o resto vai para o servidor local.
   const real = globalThis.fetch
@@ -151,7 +157,7 @@ test('aparelho que desligou some da lista; falha passageira do serviço não o a
   answer = 410
   await call('loja', { action: 'notify', id: await newRequest('loja') })
   expect(await count()).toBe(2)
-})
+}, 15_000)
 
 test('o mesmo navegador em outra conta passa a receber só os avisos dela', async () => {
   await call('loja2', { action: 'subscribe', endpoint: service + 'estoque', ...(await keys()) })
@@ -179,7 +185,71 @@ test('endereço fora dos serviços de notificação, chave torta e conta desativ
 
   await call('antigo', { action: 'subscribe', endpoint: service + 'antigo', ...good })
   await root.from('profiles').update({ active: false }).eq('username', 'antigo')
+  // A sessão terminou com a desativação. Uma que nasça antes do bloqueio do login também não serve.
+  expect(await call('antigo', { action: 'key' })).toBe(401)
+  clients.antigo = await signIn('antigo')
   expect(await call('antigo', { action: 'key' })).toBe(403)
   await call('loja', { action: 'notify', id: await newRequest('loja') })
   expect(received()).not.toContain('antigo')
 })
+
+test('confirmar a inscrição grava a sessão, as chaves e a hora novas, sem duplicar', async () => {
+  const read = async () => (await root.from('push_subscriptions').select('*').eq('endpoint', service + 'loja')).data!
+  const [before] = await read()
+  const fresh = await keys()
+  clients.loja = await signIn('loja')
+  await call('loja', { action: 'subscribe', endpoint: service + 'loja', ...fresh })
+  const after = await read()
+  expect(after).toMatchObject([fresh])
+  expect(after[0].session_id).not.toBe(before.session_id)
+  expect(after[0].created_at > before.created_at).toBe(true)
+})
+
+test('sair e trocar a senha pelo administrador param os avisos do aparelho', async () => {
+  await clients.estoque.auth.signOut({ scope: 'local' })
+  expect(await devices()).toEqual(['gerencia', 'loja', 'loja2'])
+
+  const { data } = await root.from('profiles').select('id').eq('username', 'gerencia').single()
+  const changed = crypto.randomUUID()
+  expect((await root.auth.admin.updateUserById(data!.id, { password: changed })).error).toBeNull()
+  expect(await devices()).toEqual(['loja', 'loja2'])
+  expect(await call('gerencia', { action: 'subscribe', endpoint: service + 'gerencia', ...(await keys()) })).toBe(401)
+  await expect(signIn('gerencia')).rejects.toThrow('Invalid login credentials')
+
+  expect((await root.auth.admin.updateUserById(data!.id, { password })).error).toBeNull()
+  for (const name of ['estoque', 'gerencia']) clients[name] = await signIn(name)
+})
+
+test('token sem sessão não inscreve o aparelho', async () => {
+  const { data } = await clients.loja.auth.getUser()
+  const token = `x.${btoa(JSON.stringify({ sub: data.user!.id }))}.x`
+  const current = globalThis.fetch
+  // O Auth aceita um token sem session_id; aqui só ele é imitado.
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).endsWith('/auth/v1/user') ? Promise.resolve(Response.json(data.user)) : current(input, init))
+  const body = JSON.stringify({ action: 'subscribe', endpoint: service + 'sem-sessao', ...(await keys()) })
+  const response = await fetch(`${server.url}/functions/v1/push`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body })
+  vi.stubGlobal('fetch', current)
+  expect(response.status).toBe(401)
+  expect(await devices()).not.toContain('sem-sessao')
+})
+
+test('o aparelho renova as chaves enquanto o serviço nega as antigas: a inscrição nova fica', async () => {
+  const id = await newRequest('loja')
+  answer = 410
+  const notified = call('loja', { action: 'notify', id })
+  await vi.waitFor(() => expect(sent).toHaveLength(2))
+  await call('estoque', { action: 'subscribe', endpoint: service + 'estoque', ...(await keys()) })
+  expect(await notified).toEqual({ sent: 0 })
+  expect(await devices()).toEqual(['estoque', 'loja', 'loja2'])
+}, 15_000)
+
+test('o serviço nega uma vez e aceita segundos depois: o aparelho continua inscrito', async () => {
+  const id = await newRequest('loja')
+  answer = 404
+  const notified = call('loja', { action: 'notify', id })
+  await vi.waitFor(() => expect(sent).toHaveLength(2))
+  answer = 201
+  expect(await notified).toEqual({ sent: 2 })
+  expect(await devices()).toEqual(['estoque', 'gerencia', 'loja', 'loja2'])
+}, 15_000)
